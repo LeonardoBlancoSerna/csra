@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Python environments
+.venv/
+venv/
+
+# Rust and native build outputs
+/target/
+/build/
+*.pyd
+*.pdb
+*.obj
+*.lib
+
+# Distribution artifacts and archives
+/dist/
+*.whl
+*.csraplugin
+
+# Local build state and logs
+.sconsign.dblite
+*.log
+*.tmp
+*.bak
+
+# Adjacent projects and reference checkouts, not CSRA source
+/source-nvda/
+/talkback/
+/Unspoken/
+/navSounds/
+
+# Local scratch utility
+/_fix5.py
