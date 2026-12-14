@@ -1,0 +1,163 @@
+# Portuguese (Brazil) (pt-br)
+# Inherits from: default.yaml -> pt.yaml
+
+settings:
+  # A short puff after voiceless stops (Cleverson): Brazilian Portuguese velars
+  # carry a short lag before the vowel, and with it k no longer passes for t.
+  # 15 ms, well under English's 35.
+  postStopAspirationEnabled: true
+  postStopAspirationDurationMs: 15
+  # -ão offglide at fast rates (#123, the 12-of-13 item): the glide after a
+  # nasal vowel gets 1.6x its base so ~37 ms survive at 1.6x instead of 23.
+  nasalDiphthongOffglideScale: 1.6
+  # Taps (agora) read as stops ('agota') without an intensity dip; the
+  # Spanish value, native-approved there, does the rhotic work here too.
+  svarabhaktiTapDip: 0.55
+  # Helps make consonant+R clusters (bra, tra, etc.) more distinct.
+  stopClosureMode: "vowel-and-cluster"
+  stopClosureClusterGapsEnabled: true
+  stopClosureClusterGapMs: 28.0
+  stopClosureClusterFadeMs: 5.0
+  stopClosureWordBoundaryClusterGapMs: 12.0
+  stopClosureWordBoundaryClusterFadeMs: 3.0
+  stopClosureNasalToStopGapMs: 10
+  stopClosureNasalToStopFadeMs: 2
+  lengthenedScale: 2.44
+
+  # Single-word utterance smoothing (key echo / word-by-word navigation)
+  singleWordTuningEnabled: true
+  singleWordFinalHoldMs: 45
+  singleWordFinalFadeMs: 18
+  singleWordClauseTypeOverride: "."
+  singleWordClauseTypeOverrideCommaOnly: true
+
+normalization:
+  classes:
+    # Broad list of consonants for cluster rules.
+    # (Used to detect consonant+ɾ+vowel sequences like "bra", "tra", "pra"...)
+    PT_CONSONANTS:
+      - p
+      - b
+      - t
+      - d
+      - k
+      - ɡ
+      - f
+      - v
+      - s
+      - z
+      - ʃ
+      - ʒ
+      - m
+      - n
+      - ɲ
+      - l
+      - ʎ
+      - r
+      - ɾ
+      - j
+      - w
+      - t͡s
+      - d͡z
+      - t͡ʃ
+      - d͡ʒ
+
+  replacements:
+    # Brazilian k (k_ptbr, tuned by Cleverson): "ca" and "cu" were too close
+    # to "ta" and "tu".
+    - from: "k"
+      to: "k_ptbr"
+
+    # --- BR vowel/consonant fixes (moved from pt.yaml in v2.97) ---
+    # These are Brazilian-specific and were incorrectly in the shared pack.
+
+    # Brazilian strong R: eSpeak pt-br writes x (resumo, carro, porta).  It was
+    # /h/, the breathy Rio/São Paulo realization, which sounded close to "ch";
+    # Cleverson (a native speaker) found the throat fricative he wanted in x_es,
+    # then made it his own: x_ptbr, voiced and lighter (x_es's rr was too strong).
+    - from: "x"
+      to: "x_ptbr"
+
+    # eSpeak NG 1.53 writes the "ou" diphthong as oʊ where 1.52 wrote ow;
+    # keep the offglide a glide, and keep this ahead of the ʊ→u rule.
+    - from: "oʊ"
+      to: "ow"
+    # Brazilian /ʊ/ in words like "topo" — map to plain /u/.
+    - from: "ʊ"
+      to: "u"
+
+    # Brazilian open-o shift: ɔ → ɒ (rounder, more back).
+    - from: "ɔ"
+      to: "ɒ"
+
+    # "oi" (foi, boi, dois) is the close o plus the glide, like "ai" and "ei".
+    # Left to the o → ɔ rule below, "oj" became "ɔj", the English "boy"
+    # diphthong with its own glide built in (Cleverson).  Must come first.
+    - from: "oj"
+      to: "o_esj"
+    # Brazilian mid-o: o → ɔ (more open than European).
+    - from: "o"
+      to: "ɔ"
+
+    # eSpeak pt-br emits "y" for the raised final "e" (roughly like [i~ɪ]).
+    # But after nasal "ã" it behaves like a glide (mãe, pães).
+    - from: "ãy"
+      to: "ãj"
+    - from: "y"
+      to: "i"
+    # eSpeak NG 1.53 writes that same raised final "e" as ɪ (cidade → sidˈadʒɪ);
+    # route it where y went, not to the English KIT vowel.
+    - from: "ɪ"
+      to: "i"
+    - from: "iˈãᴜ"
+      to:   "iːˈãᴜ"
+    - from: "iˌãᴜ"
+      to:   "iːˌãᴜ"
+
+    # -ão / -am nasal diphthong (#123, Edu — native-validated 11/12 blind):
+    # the shared pt rules render eSpeak's ɐ̃ʊ̃ as ã + ᴜ, and ᴜ is a full
+    # nasal vowel, so "pão" came out as two vowels ("aão"). A real
+    # offglide closes the diphthong; ã→Ã below then gives the BR nasal.
+    - from: "ãᴜ"
+      to: "ãw"
+
+    # eSpeak pt-br often uses "æ" for word-final unstressed "a" (casa, feira).
+    # Map it to a central a-like vowel so it doesn't sound like English "cat".
+    - from: "æ"
+      to: "a"
+    # eSpeak NG 1.53 writes the unstressed "a" as ɐ (agora → ˌaɡˈɔɾɐ), where
+    # 1.52 wrote æ; same vowel, same destination.
+    - from: "ɐ"
+      to: "a"
+
+    # Brazilian Portuguese "ã" tends to be a bit darker/rounder than pt-pt.
+    # Use a dedicated BR nasal-a vowel so it doesn't inherit the European sound.
+    - from: "ã"
+      to: "Ã"
+
+    # In Brazilian Portuguese, "r" in clusters and word-final is closer to a tap.
+    - from: "r"
+      to: "ɾ"
+
+    # Brazilian Portuguese palatal nasal (nh) benefits from a palatal offglide.
+    # This makes words like "ninho", "senhor" sound more natural.
+    - from: "ɲ"
+      to: "ɲj"
+
+    # Insert a non-syllabic schwa-like separator before the tap in consonant+R clusters
+    # (bra, tra, cra, fra, ...). This improves intelligibility without creating a full extra syllable.
+    - from: "ɾˈ"
+      to: "ᵊɾˈ"
+      when:
+        afterClass: PT_CONSONANTS
+        beforeClass: PT_VOWELS
+    - from: "ɾˌ"
+      to: "ᵊɾˌ"
+      when:
+        afterClass: PT_CONSONANTS
+        beforeClass: PT_VOWELS
+    - from: "ɾ"
+      to: "ᵊɾ"
+      when:
+        afterClass: PT_CONSONANTS
+        beforeClass: PT_VOWELS

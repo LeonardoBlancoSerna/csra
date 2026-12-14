@@ -1,0 +1,20 @@
+CSRA Windows installer: license and source information
+
+This installer combines CSRA with TGSpeechBox and the eSpeak NG phonemizer
+(eSpeak NG 1.52.0).
+For this combined Windows distribution, the program is offered under the GNU
+General Public License, version 3.0 (GPL-3.0). The complete GPL text is shown
+during installation and is installed with the license notices.
+
+This does not remove the MIT license for the original CSRA source or the
+separate MIT license for TGSpeechBox source. Third-party components retain
+their own notices and terms. See the accompanying source archive and license
+files for the corresponding source and component details.
+
+CSRA also includes selected WAV resources from the NVDA navSounds add-on,
+licensed separately under GPL-2.0-only. The add-on's source code is not
+included. Attribution and the complete license are installed with the sound
+assets under csra\assets\sounds.
+
+The source archive is installed at:
+  licenses\source\CSRA-Source-0.1.0.zip

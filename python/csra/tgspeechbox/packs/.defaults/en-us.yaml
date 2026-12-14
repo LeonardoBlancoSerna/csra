@@ -1,0 +1,1181 @@
+# packs/lang/en-us.yaml
+# English (US) overrides layered on top of default.yaml + en.yaml
+
+settings:
+  # Flap intensity dip (2026-09-14): a flap with no dip is a faint vowel
+  # with a little noise on it; 0.6 (milder than Spanish's 0.55) makes the
+  # closure audible. Tomi's ears, blind triplets: 'more treble, not bad'.
+  svarabhaktiTapDip: 0.6
+  # Keep stop closures for clarity, but avoid the overly-clicky "always" mode
+  # (helps clusters like "adjust" and "change" feel less springy).
+  stopClosureMode: vowel-and-cluster
+  # If a word ends in a consonant and the next word starts with a stop,
+  # that word-initial stop can get swallowed (e.g. "... applications toolbar").
+  # Turn on cluster gaps, and make *word-boundary* cluster gaps slightly longer
+  # than in-word clusters for clarity, without going full "always".
+  stopClosureClusterGapsEnabled: true
+  stopClosureAfterNasalsEnabled: true
+
+  # Allow gaps after nasals too, so phrases like "column two" don't swallow the /t/.
+  stopClosureVowelGapMs: 18
+  stopClosureVowelFadeMs: 4
+  stopClosureClusterGapMs: 26
+  stopClosureClusterFadeMs: 5
+  stopClosureWordBoundaryClusterGapMs: 24
+  stopClosureWordBoundaryClusterFadeMs: 4
+
+  # Append a short silence token at end of utterance so the DSP can
+  # crossfade aspiration/frication through voiceGenerator instead of
+  # hitting the crude 4ms stopFade path.
+  singleWordFinalFadeMs: 25
+  clauseFinalFadeMs: 15
+
+  # Coda fricative→stop taper: quiet the LATE phase so the stop closure
+  # reads as a real gap before the release burst.  Default LateAspAmp 0.22
+  # filled the closure with aspiration noise — after a loud /s/ ("first",
+  # "list") forward masking then swallowed the burst entirely (Vsevolod
+  # Popov report, 2026-07-20: word-final /t d/ inaudible vs eSpeak).
+  # True-silence late phase (eSpeak's closure model): any residual noise
+  # here rides -18 dB through the crossfades and forward-masks the burst.
+  codaNoiseTaperLateFricScale: 0.0
+  codaNoiseTaperLateAspAmp: 0.0
+  codaNoiseTaperEarlyFricScale: 0.35
+  # pg 0.40 blocked the DSP's silence drain (speechWaveGenerator.cpp:420),
+  # letting the DC blocker (tau~91ms) ring-slide at ~-22 dB through the
+  # closure — the real reason word-final bursts drowned.  0 lets the
+  # drain fire so the closure actually goes quiet.
+  codaNoiseTaperPreGain: 0.0
+
+  # US: smoother overall, less breath noise on stop releases.
+  postStopAspirationEnabled: true
+  # Lisker & Abramson (1964): English aspirated stops need 40-80ms VOT.
+  # Default 20ms is below the perceptual boundary (~25-35ms).
+  postStopAspirationDurationMs: 35
+
+  # Reduce hold time for word-final liquids (R, L) to avoid "pirate R" on
+  # words like "star", "car", "far". The retroflex R with its low F3 sounds
+  # unnatural when held too long. 0.4 = 40% of normal hold time.
+  singleWordFinalLiquidHoldScale: 0.4
+
+  # US tends to shorten length-marked vowels in word-final closed syllables
+  # (e.g. "tools", "smooth").
+  lengthenedVowelFinalCodaScale: 0.75
+
+  # Allow length marks to apply to consonants too (for word-final R lengthening)
+  applyLengthenedScaleToVowelsOnly: false
+  # Make length marks more effective.
+  # 1.05 was too subtle, 1.10 still left GOOSE /uː/ sounding like short /ʊ/.
+  # 1.35 overdid diphthong glides ("window" GOAT too long sentence-final).
+  # 1.20 starved compound monophthongs ("dogfood" GOOSE too short).
+  # 1.28 compromises — tense vowels get presence, glides stay natural.
+  lengthenedScale: 1.28
+
+  # Use the US/CA GOOSE vowel variant.
+  englishLongUShortenEnabled: true
+  englishLongUWordFinalScale: 0.95
+  englishLongUKey: "ᵿ"
+
+  spellingDiphthongMode: monophthong
+  autoTieDiphthongs: true
+  autoDiphthongOffglideToSemivowel: false
+
+  # Shorten semivowel offglides (e.g. /w/ in "why" /waɪ/, /j/ in "yes" /jɛs/).
+  # Keeps glide-like segments quick and natural-sounding.
+  # NOTE: FACE/GOAT diphthongs now use the collapse pass instead of semivowel rewrites.
+  semivowelOffglideScale: 0.65
+
+  # Uniform word-boundary dip: every word start gets a brief amplitude
+  # reduction so boundaries are audible even at V#V (e.g. "the installer").
+  wordBoundaryDipMs: 8.0
+  wordBoundaryDipDepth: 0.50
+
+  # Keep defaults conservative: avoid heavy cross-phoneme shaping here.
+  coarticulationEnabled: true
+  trajectoryLimitEnabled: true
+  microprosodyEnabled: true
+
+  # ── Amplitude contour (b901, DSP v9) ──
+  # Every voiced segment gets its own level, a 20 ms onset slope and a fall,
+  # the way the ETI-Eloquence-lineage reference renders do it: unstressed
+  # vowels a little under the stressed ones and decaying more, nasal murmur
+  # decaying toward the closure, voiced fricatives in a real valley, and
+  # voiceless consonants a touch down so the loudness budget comes from the
+  # bottom of the distribution rather than from lifting the stressed vowels.
+  # Ear-tested 2026-09-14 (five rounds + blind accept).  See Tuning.md.
+  amplitudeContourEnabled: true
+  amplitudeContourOnsetMs: 20
+  amplitudeContourStressedFallDb: 2
+  amplitudeContourUnstressedFallDb: 2
+  amplitudeContourUnstressedLevelDb: -2.5
+  amplitudeContourNasalLevelDb: -2
+  amplitudeContourNasalFallDb: 7
+  amplitudeContourGlideLevelDb: -2.5
+  amplitudeContourSonorantFallDb: 2
+  amplitudeContourVoicedFricLevelDb: -6
+  amplitudeContourVoicedAffricateLevelDb: -6
+  amplitudeContourVoicelessFricLevelDb: -4
+  amplitudeContourStopLevelDb: -3
+  amplitudeContourMinMs: 40
+  amplitudeContourDeclinationDb: 1.5
+  amplitudeContourFinalLevelDb: -1
+  amplitudeContourFinalFallDb: 3
+  # The contour takes ~4.5 dB off the integrated level; this uniform gain
+  # (default 1.5) puts it back at the beta 9 loudness with the peaks within
+  # 1 dB of where they were at 1x, 2x and 3x, and no limiter activity.
+  defaultOutputGain: 2.5
+  segmentBoundarySkipVowelToLiquid: false
+  coarticulationVelarPinchEnabled: false
+  coarticulationGraduated: false
+  coarticulationAdjacencyMaxConsonants: 0
+  # Right-side (coda) coarticulation: vowel endpoints transition toward
+  # following consonant's locus. Crucial for /n/ vs /ŋ/ and all coda place cues.
+  coarticulationRightSideScale: 0.7
+  # Velar locus splits by vowel context. Before back vowels (/oʊ/, /uː/, /ɑ/),
+  # velars start low — tongue body pulling away from soft palate creates a
+  # natural glide. Before front vowels, velars stay high.
+  coarticulationVelarF2LocusFront: 1800
+  coarticulationVelarF2LocusBack: 1100
+
+  # Speed above which high-rate intelligibility adjustments activate.
+  # Shared by coarticulation attenuation and fade ratio tightening.
+  highRateThreshold: 2.5
+
+  # Rate-adaptive coarticulation: minimum strength multiplier at extreme speed.
+  # At speeds above highRateThreshold, coarticulation weakens toward this floor
+  # so resonators spend more time at canonical vowel targets.
+  highRateCoarticulationFloor: 0.35
+
+  # Rate-adaptive bandwidth widening: max cascade BW multiplier at extreme speed.
+  # Wider BW = faster resonator settling = formant identity expressed sooner.
+  highRateBandwidthWideningFactor: 1.3
+
+  phraseFinalLengtheningEnabled: true
+  phraseFinalLengtheningNucleusOnlyMode: false
+  phraseFinalLengtheningFinalSyllableScale: 1.05
+  # Monophthongs ("top", "list", "fox") get more room to lengthen.
+  # Diphthongs ("eight", "same", "I") are already long, gentle boost only.
+  phraseFinalLengtheningNucleusScale: 1.22
+  phraseFinalLengtheningNucleusDiphthongScale: 1.08
+  phraseFinalLengtheningCodaScale: 1.10
+  phraseFinalLengtheningCodaStopScale: 1.12
+  phraseFinalLengtheningCodaFricativeScale: 1.15
+  # Phrase-final nasal sustain: nasals linger at clause boundaries.
+  phraseFinalLengtheningCodaNasalScale: 1.25
+  phraseFinalLengtheningPenultimateSyllableScale: 1.08
+  phraseFinalLengtheningStatementScale: 1.0
+  phraseFinalLengtheningQuestionScale: 0.85
+  microprosodyVoicelessF0RaiseEnabled: false
+  microprosodyVoicelessF0RaiseHz: 12.0
+  microprosodyVoicedF0LowerEnabled: true
+  microprosodyVoicedF0LowerHz: 4.0
+  microprosodyVoicedFricativeLowerScale: 0.5
+
+  # Following-consonant F0: vowel END pitch adjusts to what comes next.
+  microprosodyFollowingF0Enabled: true
+  microprosodyFollowingVoicelessRaiseHz: 3.0
+  microprosodyFollowingVoicedLowerHz: 2.0
+
+  # Intrinsic vowel F0: high vowels naturally higher-pitched than low.
+  microprosodyIntrinsicF0Enabled: true
+  microprosodyIntrinsicF0HighThreshold: 400.0
+  microprosodyIntrinsicF0LowThreshold: 600.0
+  microprosodyIntrinsicF0HighRaiseHz: 3.0
+  microprosodyIntrinsicF0LowDropHz: 2.0
+
+  # Pre-voiceless shortening: "bat" vowel shorter than "bad" vowel.
+  # Klatt (1976): vowels 60-70% as long before voiceless vs voiced.
+  # 0.80 is a moderate compromise (was 0.92, barely perceptible).
+  microprosodyPreVoicelessShortenEnabled: true
+  microprosodyPreVoicelessShortenScale: 0.80
+  microprosodyPreVoicelessMinMs: 35.0
+
+  # Voiceless coda lengthening: complement to pre-voiceless shortening.
+  # When a vowel shrinks before a voiceless consonant, the consonant grows for consistency.
+  microprosodyVoicelessCodaLengthenEnabled: true
+  microprosodyVoicelessCodaLengthenScale: 1.20
+
+  # Safety cap: total F0 perturbation per vowel can't exceed this.
+  microprosodyMaxTotalDeltaHz: 10.0
+  nasalizationAnticipatoryEnabled: false
+  prominence:
+    enabled: true
+
+    # English: stress marks are the primary source. Vowel length is
+    # phonemic but eSpeak already marks stress, so longVowelWeight
+    # is low. Word-initial boost gives a subtle naturalness nudge.
+    primaryStressWeight: 1.45
+    secondaryStressWeight: 1.20
+    longVowelWeight: 0.0          # English stress is lexical, not length-based
+    longVowelMode: "never"
+
+    wordInitialBoost: 0.05
+    wordFinalReduction: 0.05
+
+    # Duration: prominent syllables hold steady, unstressed ones can shrink.
+    # 0.85 is conservative but gives more rhythmic contrast than 0.92.
+    durationProminentFloorMs: 55
+    durationPrimaryFloorMs: 95
+    durationReducedCeiling: 0.85
+
+    # Monosyllable floor: "box", "top", "lock" need near-full prominence
+    # even when eSpeak omits the stress mark.  Separate from fullVowelFloor
+    # so we don't over-promote lax vowels in polysyllabic words.
+    monosyllableFloor: 0.9
+
+    # Function words that should NOT get the monosyllable floor boost.
+    # Matched against the baseChar sequence of the word's tokens.
+    monosyllableExclude:
+      - "ðə"      # the
+      - "ðɪ"      # the (prevocalic)
+      - "ə"       # a
+      - "ən"      # an
+      - "ɒv"      # of
+      - "ʌv"      # of
+      - "əv"      # of (reduced)
+      - "tə"      # to
+      - "tuː"     # to (strong)
+      - "fə"      # for (reduced)
+      - "fɔː"     # for
+      - "fɔːɹ"    # for (rhotic)
+      - "fɚ"      # for (rhotic reduced)
+      - "ɪn"      # in
+      - "ɒn"      # on
+      - "ɔn"      # on (variant)
+      - "æt"      # at
+      - "ɪz"      # is
+      - "ɪt"      # it
+      - "wɒz"     # was
+      - "wʌz"     # was
+      - "hæz"     # has
+      - "hæd"     # had
+      - "bʌt"     # but
+      - "ɔː"      # or
+      - "ɔːɹ"     # or (rhotic long)
+      - "ɔɹ"      # or (rhotic)
+      - "æz"      # as
+      - "ænd"     # and
+      - "ənd"     # and (reduced)
+      - "nɒt"     # not
+      - "ðæt"     # that (conjunction)
+
+    # Full-vowel protection: non-schwa vowels with 0 prominence get
+    # boosted to this floor. Prevents compound word second elements
+    # (firefox, laptop, desktop) from being reduced like schwas.
+    # At 0.4 they escape reducedCeiling and get the prominent floor.
+    fullVowelFloor: 0.4
+
+    # Amplitude: subtle contour shaping
+    amplitudeBoostDb: 0.3
+    amplitudeReductionDb: 0.0
+
+  # Let prominence drive Fujisaki accents
+  pitchFromProminence: true
+
+  # Unstressed vowels between sonorants: small amplitude boost
+  # keeps them from being masked by smooth formant transitions.
+  sonorantContextAmplitudeScale: 1.15
+  liquidDynamics:
+    enabled: true
+    # American-style rhotic quality - creates movement in the R
+    rhoticF3Dip:
+      enabled: false
+      # Raised from 1450 to reduce "Australian" tongue-press sound
+      f3Minimum: 1550
+      # Reduced from 0.45 to make R feel less "drawn out"
+      dipDurationPct: 0.25
+  diphthongCollapse:
+    enabled: true
+    durationScale: 1.0
+    pairScales:
+      "ɑ ɪ": 1.05        # PRICE — wide, needs full open onset + glide
+      "ä ʊ": 1.22         # MOUTH — wide; pre-voiceless ×0.80 → net 0.98
+      "ɔ ɪ": 1.15         # CHOICE — wide
+      "e ɪ": 0.95         # FACE — narrow, fine short
+      "o ʊ": 0.85         # GOAT — narrow; keep short for "social", "combobox"
+      "ɛ ɹ": 1.40         # SQUARE — wide F3 sweep (2500→1620), needs time
+    durationFloorMs: 50
+    rateCompensation: 0.30
+    onsetHoldExponent: 1.6
+    microFrameIntervalMs: 8
+    onsetSettleMs: 12
+  lengthContrast:
+    enabled: false
+  allophoneRulesEnabled: true
+  allophoneRules:
+    enabled: true
+    rules:
+    # ── Stop aspiration scaling ──────────────────────────────────
+    # Disabled: these weren't active before and cause regression on
+    # numbers like "442" where word-boundary /t/ needs full aspiration.
+    #- name: aspiration_word_initial_stressed
+    #  tokenType: aspiration
+    #  position: word-initial
+    #  stress: prev-stressed
+    #  action: scale
+    #  durationScale: 0.8
+    #  fadeScale: 0.8
+    #  fieldScales:
+    #    aspirationAmplitude: 0.8
+    #    fricationAmplitude: 0.8
+
+    #- name: aspiration_word_initial
+    #  tokenType: aspiration
+    #  position: word-initial
+    #  stress: unstressed
+    #  action: scale
+    #  durationScale: 0.5
+    #  fadeScale: 0.5
+    #  fieldScales:
+    #    aspirationAmplitude: 0.5
+    #    fricationAmplitude: 0.5
+
+    #- name: aspiration_word_final
+    #  tokenType: aspiration
+    #  position: word-final
+    #  action: scale
+    #  durationScale: 0.1
+    #  fadeScale: 0.1
+    #  fieldScales:
+    #    aspirationAmplitude: 0.1
+    #    fricationAmplitude: 0.1
+
+    #- name: aspiration_intervocalic
+    #  tokenType: aspiration
+    #  position: intervocalic
+    #  action: scale
+    #  durationScale: 0.2
+    #  fadeScale: 0.2
+    #  fieldScales:
+    #    aspirationAmplitude: 0.2
+    #    fricationAmplitude: 0.2
+
+    # ── Intervocalic flapping (/t,d/ → [ɾ]) ─────────────────────
+      - name: american_flapping
+        phonemes: [t, d]
+        position: intervocalic
+        stress: next-unstressed
+        action: replace
+        replaceTo: ɾ
+        replaceDurationMs: 30.0
+        replaceRemovesClosure: true
+        replaceClosureScale: 0
+        replaceRemovesAspiration: false
+
+    # ── /l/ darkness by position ─────────────────────────────────
+      - name: dark_l_post_vocalic
+        phonemes: [l, ɫ]
+        position: post-vocalic
+        action: shift
+        fieldShifts:
+          - field: cf2
+            targetHz: 900.0
+            blend: 0.8
+          - field: pf2
+            targetHz: 900.0
+            blend: 0.8
+
+      - name: dark_l_syllabic
+        phonemes: [l, ɫ]
+        position: syllabic
+        action: shift
+        fieldShifts:
+          - field: cf2
+            targetHz: 900.0
+            blend: 0.9
+          - field: pf2
+            targetHz: 900.0
+            blend: 0.9
+
+      - name: light_l_pre_vocalic
+        phonemes: [l, ɫ]
+        position: pre-vocalic
+        action: shift
+        fieldShifts:
+          - field: cf2
+            targetHz: 900.0
+            blend: 0.2
+          - field: pf2
+            targetHz: 900.0
+            blend: 0.2
+
+    # ── Glottal reinforcement (word-final voiceless stops) ───────
+    # Disabled: the unreleased rule already softens word-final stops,
+    # and the inserted [ʔ] was adding too much to the cluster.
+    #- name: glottal_reinforcement
+    #  flags: [stop]
+    #  notFlags: [voiced]
+    #  position: word-final
+    #  action: insert-before
+    #  insertPhoneme: ʔ
+    #  insertDurationMs: 18.0
+    #  insertFadeMs: 3.0
+    #  insertContexts: ["V_#"]
+
+    # ── Voiceless stop burst rebalance ─────────────────────────────
+    # Base phonemes have very high frication relative to burst energy:
+    #   /t/ fricationAmplitude=0.92 vs /t͡ʃ/ fricationAmplitude=0.88
+    #   /p/ fricationAmplitude=0.75 vs /f/  fricationAmplitude=1.00
+    # Without correction, /t/ and /p/ sound almost identical because
+    # the frication noise dominates — the burst spectral shape (which
+    # encodes place: low pa1/pa2 for labial, mid pa3 for alveolar)
+    # gets masked.  Fix: cut frication, boost burst + aspiration so
+    # the place-distinguishing burst shape can be heard.
+      - name: voiceless_stop_burst_boost
+        flags: [stop]
+        notFlags: [voiced]
+        action: scale
+        fieldScales:
+          fricationAmplitude: 0.82
+          aspirationAmplitude: 1.35
+          pa1: 1.25
+          pa2: 1.20
+
+    # ── Pre-stop unreleased (first stop in cluster) ──────────────
+    # In natural speech the first stop in a cluster like /kt/ ("locked"),
+    # /pt/ ("kept"), /gd/ ("bagged") is unreleased — the vocal tract
+    # moves directly from one closure to the next without an audible
+    # burst (Ladefoged & Maddieson 1996).  Only the LAST stop gets
+    # released.  Without this, both stops fire full bursts and merge
+    # into one big click that's hard to parse as two consonants.
+      - name: stop_before_stop_unreleased
+        flags: [stop]
+        beforeFlags: [stop]
+        action: scale
+        fieldScales:
+          fricationAmplitude: 0.12
+          aspirationAmplitude: 0.08
+
+    # ── Unreleased word-final stops (softer, airier release) ─────
+    # Frication cut hard (×0.55) so burst transient is audible.
+    # Aspiration gently reduced (×0.60) — still present, not crushed.
+    # Low-frequency burst components (pa1, pa2) are scaled DOWN so
+    # the remaining burst energy concentrates in mid-high frequencies
+    # (pa3+) — this helps the burst cut through after sibilants like
+    # /s/ in "list", where low frequencies are already full of noise.
+    # pa3–pa6 scaled down to avoid upward spectral tilt — without
+    # pa6 rolloff, it becomes the dominant burst component (/t/ ≈ /t͡ʃ/).
+      - name: unreleased_word_final
+        flags: [stop]
+        notFlags: [voiced]
+        notAfterFlags: [stop]
+        position: word-final
+        action: scale
+        fieldScales:
+          # Retuned 2026-07 (Vsevolod Popov report: final /t/ inaudible).
+          # Old fricationAmplitude 0.55 stacked with burst_boost 0.82 to a
+          # net x0.45 — measured burst then sat ~-30 dB under the /s/ tail
+          # with no closure gap, i.e. fully masked.  Keep the pa1/pa2 low
+          # cut (post-sibilant cut-through) and the pa5/pa6 rolloff
+          # (affricate guard); restore the mid-burst that carries the cue.
+          fricationAmplitude: 1.0
+          aspirationAmplitude: 0.80
+          pa1: 0.40
+          pa2: 0.55
+          pa3: 1.0
+          pa4: 1.0
+          pa5: 0.55
+          pa6: 0.30
+
+    # ── Voiced word-final release (2026-08-21, b7 "zed" promise) ───
+    # Same rule as en-gb: b7's endCf ghost-guards removed the stale-ramp
+    # artifact that gave word-final voiced stops their release bite;
+    # restore the cue honestly with a modest burst lift.
+      - name: voiced_word_final_release
+        flags: [stop, voiced]
+        notAfterFlags: [stop]
+        position: word-final
+        action: scale
+        fieldScales:
+          fricationAmplitude: 1.15
+          pa3: 1.05
+          pa4: 1.15
+          pa5: 1.15
+
+    # ── Labial word-final boost ────────────────────────────────────
+    # Labial stops (/p/, /b/) have weaker bursts than alveolars or
+    # velars because the lip seal radiates less high-frequency energy.
+    # The general unreleased_word_final rule above cuts them too hard,
+    # making /p/ in words like "lisp" or "help" nearly inaudible.
+    # This place-specific rule compensates with extra aspiration and
+    # low-frequency burst energy so labials stay perceptible.
+      - name: labial_word_final_boost
+        flags: [stop]
+        notFlags: [voiced]
+        place: labial
+        position: word-final
+        action: scale
+        fieldScales:
+          aspirationAmplitude: 1.50
+          pa1: 1.40
+          pa2: 1.30
+
+    # ── Velar word-final boost ─────────────────────────────────────
+    # Velar stops have "compact" burst energy in mid-frequencies
+    # (1.5-3 kHz).  The general unreleased_word_final rule cuts
+    # frication to 0.55x, making /k/ in "rock", "back", "blank"
+    # too quiet vs Eloquence-style stop releases.  Boost mid-range
+    # burst (pa2, pa3) and aspiration to restore presence.
+      - name: velar_word_final_boost
+        flags: [stop]
+        notFlags: [voiced]
+        place: velar
+        position: word-final
+        action: scale
+        fieldScales:
+          aspirationAmplitude: 1.40
+          pa2: 1.35
+          pa3: 1.30
+
+    # ── Voiced alveolar word-final softening ─────────────────────────
+    # Word-final /d/ pops too bright with the diffuse-rising burst
+    # shape.  Soften high-frequency burst components so the release
+    # blends into the preceding vowel.  Velars/labials left alone —
+    # their burst energy is in lower bands that don't need taming.
+      - name: voiced_alveolar_word_final_soften
+        flags: [stop, voiced]
+        place: alveolar
+        position: word-final
+        action: scale
+        fieldScales:
+          fricationAmplitude: 0.85
+          pa4: 0.85
+          pa5: 0.80
+          pa6: 0.65
+
+    # ── Post-nasal /d/ burst softening ──────────────────────────────
+    # /nd/ clusters ("calendar", "understand") sound affricated on small
+    # speakers because nasal release adds frication energy that combines
+    # with the stop burst.  Roll off upper burst components so /d/ stays
+    # clean without touching /d/ in other positions ("afraid", "day").
+      - name: post_nasal_d_soften
+        phonemes: ["d"]
+        afterFlags: [nasal]
+        action: scale
+        fieldScales:
+          pa5: 0.50
+          pa6: 0.35
+          fricationAmplitude: 0.70
+
+    # ── Pre-rhotic vowel closing ──────────────────────────────────────
+    # American FORCE vowel (forty, four, more) is more closed "oh" than
+    # THOUGHT (dog, all, dialog).  eSpeak may produce either ɔ (→ᴐ) or
+    # o (→ᵒ) for FORCE words, so BOTH must be targeted here.
+    # Without this, ᵒːɻ transitions F3 from 2350→1760 (590 Hz cliff).
+      - name: thought_pre_rhotic_close
+        phonemes: ["ᴐ", "ᴐː", "ᵒ", "ᵒː"]
+        before: ["ɹ", "ɻ"]
+        action: shift
+        fieldShifts:
+          - field: cf1
+            targetHz: 540
+            blend: 1.0
+          - field: pf1
+            targetHz: 540
+            blend: 1.0
+          - field: cf2
+            targetHz: 990       # was 960 — nudged 30 Hz from GOAT territory
+            blend: 1.0
+          - field: pf2
+            targetHz: 990
+            blend: 1.0
+          - field: cf3
+            targetHz: 2100       # was 1900 — keep FORCE "oh" quality, don't pre-color into R
+            blend: 1.0
+          - field: pf3
+            targetHz: 2100
+            blend: 1.0
+
+      # ── Diphthong offglide sharpening ──────────────────────────────
+      # When /ɪ/ is the second element of a tied diphthong (FACE /eɪ/,
+      # PRICE /aɪ/, CHOICE /ɔɪ/), push formants toward /i/ territory
+      # so the glide is audible instead of collapsing into the onset.
+      - name: diphthong_offglide_sharpen_ɪ
+        phonemes: ["ɪ"]
+        position: tied-from
+        action: shift
+        fieldShifts:
+          cf1: -40
+          cf2: 150
+  boundarySmoothing:
+    enabled: true
+
+    # ── Global fallbacks (used when consonant place is unknown) ──
+    f1Scale: 0.50
+    f2Scale: 0.50
+    f3Scale: 0.80        # was 1.2 — pre-silence protection now handles
+                          # utterance-final metallic bends; this can be
+                          # tighter without hurting "three" etc.
+
+    nasalF1Instant: true
+    nasalF2F3SpansPhone: true
+
+    # ── Fade durations (ms) ──
+    # Liquid↔vowel gets extra room — /ɹ/ has the largest F3 excursion
+    # in English (~1700→2500 Hz) and needs time to resolve.
+    liquidToVowelFadeMs: 32   # was 25 — R has the largest F3 excursion; needs room
+    vowelToLiquidFadeMs: 44   # was 28 — FORCE vowel needs real steady-state before R gesture
+    stopToVowelFadeMs: 20
+    vowelToStopFadeMs: 22
+    fricToVowelFadeMs: 18
+    vowelToFricFadeMs: 18
+    nasalToVowelFadeMs: 16
+    vowelToNasalFadeMs: 16
+    nasalToStopFadeMs: 12
+    liquidToStopFadeMs: 12
+    fricToStopFadeMs: 10
+    stopToFricFadeMs: 15
+    vowelToVowelFadeMs: 20
+
+    # Rate-adaptive fade ratio: minimum fade-to-duration ratio at extreme speed.
+    # At speeds above highRateThreshold, the fade cap tightens toward this floor
+    # to preserve more steady-state time for resonator settling.
+    highRateFadeRatioFloor: 0.40
+
+    # ── Source amplitude hold ratios ──
+    # Delay old noise fadeout at consonant→vowel boundaries
+    # so frication/aspiration overlaps with voicing onset.
+    affricateToVowelHold: 0.40   # strong overlap for /tʃ/→V, /dʒ/→V
+    fricativeToVowelHold: 0.20   # moderate for /s/→V, /f/→V
+    stopToVowelHold: 0.15        # subtle burst persistence
+
+    # ── Voicing onset hold ratios ──
+    # Delay new voicing ramp-in at consonant→vowel boundaries.
+    # Combined with source hold above, creates per-parameter timing:
+    # frication holds while voicing waits, then overlaps, then transitions.
+    affricateToVowelVoicingHold: 0.25  # voicing waits 25% of crossfade
+    stopToVowelVoicingHold: 0.10       # subtle delay for stop burst clarity
+
+    # ── Per-place transition speeds ──
+    #
+    # These control what fraction of the fade time each formant uses
+    # to reach its target.  Lower = faster arrival, higher = slower.
+    # The key insight: the formant that carries the PLACE CUE for each
+    # articulator must be slow enough to be heard, or the consonant
+    # loses its identity.
+    #
+    # NOTE: /ɹ/ and /l/ are classified alveolar by place but are
+    # approximants with complex tongue shapes.  The alveolar values
+    # below compromise between fast /t/,/d/,/s/ and slow /ɹ/,/l/.
+    # A future code-level liquid override would let us tighten these.
+
+    # Labial (/b/, /p/, /m/, /f/, /v/)
+    # Lips are light and independent of tongue — F2/F3 drift gently.
+    # Transition scales pushed higher (less "hold") now that locus-theory
+    # F2/F3 blending reduces the formant jump at stop boundaries.
+    # Smaller jump + smoother arrival = more natural transitions.
+    labialF1Scale: 0.35      # jaw drops fast, lips don't impede
+    labialF2Scale: 0.70      # lips don't drag the tongue — continuous drift
+    labialF3Scale: 0.70      # same — tongue barely involved
+
+    # Alveolar (/t/, /d/, /n/, /s/, /z/, /ɹ/, /l/)
+    # Tongue tip is fast for stops/fricatives, but /ɹ/ and /l/ live
+    # here too and their F3 transitions are large.  F3 kept moderate
+    # to protect /ɹ/ → vowel from spiking.
+    alveolarF1Scale: 0.45    # jaw — moderate
+    alveolarF2Scale: 0.65    # smoother than 0.50, still safe for /ɹ/
+    alveolarF3Scale: 0.85    # slow — /ɹ/ F3 needs ~50ms; unchanged
+
+    # Palatal/postalveolar (/ʃ/, /ʒ/, /tʃ/, /dʒ/, /j/)
+    # Tongue blade — F3 IS the place cue.  Rushing it erases /ʃ/ vs /s/.
+    palatalF1Scale: 0.40     # jaw — moderate
+    palatalF2Scale: 0.70     # blade glides rather than snaps
+    palatalF3Scale: 0.85     # continuous arrival, less hold
+
+    # Velar (/k/, /ɡ/, /ŋ/)
+    # Tongue body — heaviest articulator.  Locus blending now handles
+    # context-dependent F2, so the remaining transition can be gentler.
+    velarF1Scale: 0.40       # jaw — moderate
+    velarF2Scale: 0.80       # locus blending does the heavy lifting
+    velarF3Scale: 0.75       # pinch convergence, smoother arrival
+  trajectoryLimit:
+    enabled: true
+    applyAcrossWordBoundary: true
+    windowMs: 25
+    liquidRateScale: 1.5
+    applyTo: [cf2, cf3, pf2, pf3]
+    maxHzPerMs:
+      cf2: 26
+      cf3: 22
+      pf2: 18
+      pf3: 22
+  # ------------------------------------------------------------------
+  # Special coarticulation: YAML-driven Hz deltas on vowels adjacent
+  # to specific consonants.  Runs *after* the locus coarticulation pass,
+  # so these deltas stack on top of formant ramps.
+  # ------------------------------------------------------------------
+  specialCoarticulation:
+    enabled: true
+    maxDeltaHz: 400
+    rules:
+      # 1. Rhotic vowel coloring  (the signature American feature).
+      #    /ɹ/ and /ɻ/ pull F3 down on the vowel next to them.
+      #    liquid_dynamics handles the R *token* itself; this colors
+      #    the *vowel* token, which is the perceptual cue for rhoticity.
+      - name: rhotic-f3-lowering
+        triggers: ["ɹ", "ɻ"]
+        vowelFilter: all
+        formant: f3
+        deltaHz: -50
+        side: both
+        cumulative: true        # V between two R's gets double dose
+        unstressedScale: 0.6    # less effect on reduced vowels
+        phraseFinalStressedScale: 1.3  # phrase-final "star" gets extra color
+
+      # 2. Labial rounding  — /w/, /b/, /p/, /m/ pull F2 down.
+      #    Makes "water", "between", "maple" sound rounder.
+      - name: labial-f2-lowering
+        triggers: ["w", "b", "p", "m"]
+        vowelFilter: all
+        formant: f2
+        deltaHz: -50
+        side: both
+        cumulative: false
+        unstressedScale: 0.5
+
+      # 3. Alveolar fronting of back vowels  — /t/, /d/, /n/, /s/, /z/
+      #    raise F2 on back vowels, subtly fronting them.
+      #    Replaces the old hardcoded alveolar-back-vowel experiment
+      #    that was just removed from coarticulation.cpp.
+      - name: alveolar-back-vowel-fronting
+        triggers: ["t", "d", "n", "s", "z"]
+        vowelFilter: back
+        formant: f2
+        deltaHz: 60
+        side: both
+        cumulative: false
+        unstressedScale: 0.5
+
+      # 4. Pre-velar F2 raise — vowels before any velar (/ŋ/, /k/, /ɡ/)
+      #    get F2 raised toward velar territory.  This is the main cue
+      #    that separates "food" from "foog" and "ban" from "bang" —
+      #    the vowel signals a velar is coming.
+      - name: pre-velar-f2-raise
+        triggers: ["ŋ", "k", "ɡ", "g"]
+        vowelFilter: all
+        formant: f2
+        deltaHz: 80
+        side: right
+        cumulative: false
+        unstressedScale: 0.7
+
+      # 5. Pre-velar F3 lower — the velar pinch.  Rule 4 raises F2,
+      #    this one lowers F3.  Together they create the characteristic
+      #    F2/F3 convergence that marks velar place in the preceding
+      #    vowel — works for "bang", "back", and "bag" alike.
+      - name: pre-velar-f3-lower
+        triggers: ["ŋ", "k", "ɡ", "g"]
+        vowelFilter: all
+        formant: f3
+        deltaHz: -100
+        side: right
+        cumulative: false
+        unstressedScale: 0.7
+
+  # ------------------------------------------------------------------
+  # Cluster timing: shorten consonants in clusters so "adjust",
+  # "texts", "strengths" don't sound like each consonant was
+  # dictated separately.  Also trims word-medial and word-final
+  # obstruents for smoother connected speech.
+  # ------------------------------------------------------------------
+  clusterTiming:
+    enabled: true
+    fricBeforeStopScale: 0.65      # /st/ in "stop", "fast"
+    stopBeforeFricScale: 0.70      # /ks/ in "box", "tax"
+    fricBeforeFricScale: 0.75      # /sf/ rare but "asphalt"
+    stopBeforeStopScale: 0.60      # /kt/ in "act", "fact"
+    tripleClusterMiddleScale: 0.55 # middle C in /str/, /kst/
+    affricateInClusterScale: 0.75  # /tʃ/ in "lunchbox"
+    wordMedialConsonantScale: 0.90 # intervocalic C's
+    wordFinalObstruentScale: 0.90  # final /t/, /d/, /s/ etc.
+
+  clusterBlend:
+    enabled: true
+    forwardDriftStrength: 0.30
+
+  # ------------------------------------------------------------------
+  # Rate compensation: enforce perceptual duration floors at high speed.
+  # Prevents speed compression from crushing segments below audibility.
+  # At normal speed (1x) this pass does nothing — your cluster timing,
+  # prominence, and other artistic tuning are untouched.
+  # Only kicks in when speed pushes absolute durations below the floors.
+  # ------------------------------------------------------------------
+  rateCompensation:
+    enabled: true
+    minimumDurations:
+      vowelMs: 20     # formant identity needs ~20 to 30ms to establish F1/F2
+      fricativeMs: 18       # spectral noise identity needs multiple cycles
+      stopMs: 6             # protect burst audibility after diphthongs/vowels
+      nasalMs: 18           # place perception (/ɲ/ vs /n/ vs /ŋ/)
+      liquidMs: 15           # /ɹ/ and /l/ need F3 transition time
+      affricateMs: 15        # modest bump from 12, preserves some frication
+      semivowelMs: 30        # glide IS the trajectory — needs full sweep
+      tapMs: 12              # a flap is one tongue flick; it barely shrinks with rate, and under ~8 ms it smears into the vowels ("accessibility")
+      trillMs: 12            # needs at least one modulation cycle
+      voicedConsonantMs: 10  # catch-all for voiced C's not matched above
+
+    # Word-final segments carry morphological load in English:
+    # plural /s/, past tense /d/, possessive /z/. Extra protection.
+    wordFinalBonusMs: 8
+
+    # Let floors shrink at extreme speeds so rate boost can push past
+    # the normal ceiling.  0.5 = floors halve at max speed.
+    floorSpeedScale: 0.5
+
+    # When a floor bumps one consonant in a cluster, its neighbors
+    # can end up disproportionately short — creating a "bulge".
+    # This smooths the ratios back toward their pre-floor proportions.
+    clusterProportionGuard: true
+    clusterMaxRatioShift: 0.4
+
+    # Extra duration floor for unstressed vowels flanked by sonorants
+    # (nasals, liquids, semivowels) — smooth transitions mask short vowels.
+    sonorantContextBonusMs: 8
+
+    # Rate-dependent schwa shortening (absorbed from old reduction pass).
+    # Off for now — enable once base floors are tuned and sounding right.
+    schwaReduction:
+      enabled: false
+      threshold: 2.5
+      scale: 0.8
+
+  syllableDuration:
+    enabled: true
+    onsetScale: 1.10
+    codaScale: 0.85
+    unstressedOpenNucleusScale: 0.90
+
+  syllableStructure:
+    # Legal word-initial onset clusters for English.
+    # Used by the text parser's onset maximization to place syllable
+    # boundaries at linguistically correct positions.
+    legalOnsets:
+      # CC: stop + liquid/glide
+      - pl
+      - pɹ
+      - bl
+      - bɹ
+      - tɹ
+      - tw
+      - dɹ
+      - dw
+      - kl
+      - kɹ
+      - kw
+      - ɡl
+      - ɡɹ
+      - ɡw
+      # CC: fricative + liquid/nasal/glide
+      - fl
+      - fɹ
+      - fj
+      - θɹ
+      - sl
+      - sm
+      - sn
+      - sp
+      - st
+      - sk
+      - sw
+      - ʃɹ
+      - vj
+      - hj
+      # CC: other
+      - bj
+      - pj
+      - pw
+      - kj
+      - tj
+      - dj
+      - mj
+      - nj
+      - lj
+      # CCC: s + stop + liquid/glide
+      - spl
+      - spɹ
+      - stɹ
+      - skɹ
+      - skw
+      - skl
+      # CCC: s + stop + j
+      - spj
+      - stj
+      - skj
+
+  legacyPitchMode: espeak_style
+  legacyPitchInflectionScale: 0.56
+
+  # Fujisaki pitch model tuning (active when legacyPitchMode: fujisaki_style).
+  # Power curve: 1.4 compresses secondary stress for audible primary/secondary contrast.
+  fujisakiPitchCurveExponent: 1.4
+  # Monosyllable words get a shorter, punchier accent pulse (70% of normal).
+  fujisakiMonoAccentDurScale: 0.7
+  # Compound words: secondary syllable steps down from primary (log-F0 units).
+  fujisakiCompoundDeclinStep: 0.05
+
+  # singleWordClauseTypeOverrideCommaOnly defaults to true from en.yaml.
+  # false was too aggressive: it killed question/exclamation intonation
+  # on single-word utterances ("hi?" sounded like "hi.").
+normalization:
+  preReplacements:
+    # FORCE vowels: let the timing model handle duration naturally.
+    # Previously shortened oːɹ/ɔːɹ before consonants (sport, short),
+    # but this starved "forty" of vowel time.  Boundary smoothing and
+    # rate compensation are now good enough to handle the cluster.
+    # - from: "oːɹ"
+    #   to:   "oɹ"
+    #   when:
+    #     beforeClass: CONSONANTS
+    # - from: "ɔːɹ"
+    #   to:   "ɔɹ"
+    #   when:
+    #     beforeClass: CONSONANTS
+
+    # Protect PRICE/MOUTH diphthongs from broad TRAP rules (e.g. five/nine/out).
+    # With tie-insensitive rule matching in the frontend, these match both 'aɪ' and 'a͡ɪ'.
+    - from: "a͡ɪ"
+      to:   "ɑ͡ɪ"
+    # MOUTH onset: use ä (F1=730, F2=1200) — open, back-of-center per
+    # Hillenbrand (1995) male MOUTH data (F1=768, F2=1192).  Old F2=1430
+    # was only 30 Hz from schwa (1400), making "outside" → "ertside".
+    # Single-char key avoids cascade corruption from later a→æ, o→ᵒ rules.
+    - from: "a͡ʊ"
+      to:   "ä͡ʊ"
+
+    # American English is rhotic — NEAR is /ɪr/, not the RP centering
+    # diphthong /ɪə/.  eSpeak's TextToPhonemes API produces i͡ə / ɪ͡ə
+    # with a tie bar for words like "medium", "podium", etc.  Strip the
+    # tie so diphthong_collapse leaves these as separate vowels with a
+    # natural crossfade instead of collapsing into a glide.
+    - from: "i͡ə"
+      to:   "iə"
+    - from: "ɪ͡ə"
+      to:   "ɪə"
+
+    # eSpeak produces British GOAT /əʊ/ — normalize to American /oʊ/ so
+    # the o→ᵒ fronting rule and diphthong collapse pipeline apply correctly.
+    - from: "əʊ"
+      to:   "oʊ"
+
+    # FACE/GOAT/CHOICE diphthongs: autoTieDiphthongs handles tying now.
+    # The onset-must-be-vowel fix prevents false ties on w+ɪ (quick/with).
+    # PRICE/MOUTH still get explicit tie bars from the ɑ͡ɪ/ɑ͡ʊ rules above.
+
+    # FORCE vowels: The vowel before R gets swallowed too quickly.
+    # Some consonants (f, m, b, d, st, word-initial) cause extra shortening.
+    # REMOVED: epenthetic ᵊ between FORCE vowel and R.
+    # Was needed when vowel→liquid transition was too abrupt (13ms F3 sweep),
+    # but vowelToLiquidFadeMs=28 + alveolarF3Scale=0.75 now gives enough
+    # transition time. The ᵊ was audible at slow rates as "f-au-or".
+  classes:
+    # Vowels (including schwa/r-colored and extra internal keys used by English packs).
+    VOWELS: ["a", "e", "i", "o", "u", "ɐ", "ə", "ɜ", "ɝ", "ɑ", "ɒ", "ɔ", "ɛ", "æ", "ʊ", "ɪ", "ᵾ", "ᵿ", "ᴏ", "ᴐ", "ᴒ", "ã", "ẽ", "ĩ", "õ", "ũ", "ᴜ"]
+
+    # Consonants (used for notBeforeClass checks, e.g. FORCE vowel lengthening).
+    CONSONANTS: ["b", "c", "d", "f", "g", "h", "j", "k", "l", "m", "n", "p", "q", "r", "s", "t", "v", "w", "x", "z", "ŋ", "ɡ", "ɣ", "ɫ", "ɲ", "ɹ", "ɻ", "ɾ", "ʃ", "ʒ", "ʔ", "θ", "ð", "ç", "β", "t͡ʃ", "d͡ʒ", "t͡s", "d͡z"]
+
+    # Characters that follow ɡ in non -og words — blocks LOT→THOUGHT shift.
+    # ɹ: progress, ɡɹ.  l: toggling, ɡl.  ə: toggle/goggle, ɡəl.
+    # n: cognitive/prognosis, ɡn.
+    # ᵒ: toggle/goggle — ə͡l (syllabic L) normalizes to ᵒl before rules run.
+    OG_LOT_AFTER: ["ɹ", "l", "ə", "ᵒ", "n"]
+
+  replacements:
+    # eSpeak (classic) en-us has a dictionary entry for "Microsoft" that produces
+    # an "-soft" syllable with /ɑː/ ("microsaft"). "soft" by itself is /sɔft/.
+    # Normalize the compound to use the same vowel as "soft".
+    - from: "sˌɑːft"
+      to:   "sˌɔft"
+    - from: "sˌɑft"
+      to:   "sˌɔft"
+
+    # FACE (eɪ): Let the diphthong collapse pass handle the formant sweep.
+    # Previously rewrote eɪ→ej (semivowel offglide) to avoid two-beat artifact,
+    # but the collapse pass now merges tied vowel pairs into cosine-smoothed
+    # micro-frames — no workaround needed.
+
+    # GOAT (oʊ): keep as diphthong for audible glide on "no", "go", "home".
+    # Previously monophthongized to oː but that killed the glide entirely.
+    # pairScale 0.85 keeps polysyllabic GOAT ("social", "combobox") short.
+
+    # Keep TRAP normalization consistent with the old Python behavior.
+    - from: "a"
+      to:   "æ"
+
+    # "vowel", "towel" (and similar -owel words):
+    # In US screen-reader speech it often sounds clearer to render the final "-el" nucleus
+    # more like "-ol" (Eloquence-ish), rather than a distinct schwa+L.
+    # Keep this US-only; en-gb keeps the darker /əl/ ending.
+    - from: "æʊəl"
+      to:   "æʊol"
+      when:
+        atWordEnd: true
+    - from: "æʊəɫ"
+      to:   "æʊol"
+      when:
+        atWordEnd: true
+
+    # eSpeak emits ɐ for a lot of reduced vowels (e.g. "apply" starts with ɐ-).
+    # In US speech this can sound a bit "boxy" in our formant table.
+    - from: "ɐ"
+      to:   "ə"
+
+    # happY vowel: word-final unstressed /i/ (thirty, twenty, fifty, happy,
+    # city, pretty…).  The tense /i/ (F2=2020) is nearly identical to /j/
+    # (F2=2000), so boundary crossfades from /i/ to /w/ sweep through yod
+    # territory — the ear hears "thirty-y-y-one".
+    # Map to ⁱ (F2=1920): still clearly "ee"-sounding but 80 Hz below /j/,
+    # which eliminates the yod artifact.  /ɪ/ (F2=1800) was tried but
+    # over-corrects — sounds too lax ("twent-yh").
+    # Safe: stressed /iː/ (free, key, see) always carries ː from eSpeak.
+    - from: "i"
+      to:   "ⁱ"
+      when:
+        atWordEnd: true
+
+    # US GOOSE diphthongization before /l/: "ooh" glides to "oh".
+    # Strongest in "school", "cool", "pool", "fool". Weaker before
+    # other consonants ("food", "dude") — those stay monophthongal.
+    - from: "ᵾːl"
+      to:   "ᵿ͡ɵːl"
+
+    # US GOOSE vowel: remaining cases (word-final) stay monophthongal.
+    - from: "ᵾ"
+      to:   "ᵿ"
+
+    # US GOAT (oʊ) can sound oddly "midwestern" if the /o/ start is too back.
+    # Use a slightly more fronted internal variant for en-us.
+    - from: "o"
+      to:   "ᵒ"
+
+    # -og/-ogue words: GenAm uses THOUGHT /ɔ/, not LOT /ɑ/.
+    # eSpeak produces ɑːɡ for dog, fog, frog, dialog, catalogue, etc.
+    # All should be /ɔɡ/ in American English ("aw" quality, not "ah").
+    #
+    # Strategy: shift ɑːɡ→ɔːɡ everywhere EXCEPT when followed by
+    # characters from OG_LOT_AFTER (ɹ, l, ə, n) which indicate non-og
+    # roots: progress (ɡɹ), toggle/goggle (ɡəl/ɡl), cognitive (ɡn).
+    # This catches word-final (frog), plurals (frogs/ɡz), past tense
+    # (dogged/ɡd), -oggy (froggy/ɡi), -oggo (doggo/ɡo), -ogma
+    # (dogma/ɡm), -ogger (blogger/ɡɚ) — all in two rules.
+    # Must run BEFORE the ɔ→ᴐ rule below so the output gets transformed.
+    - from: "ɑːɡ"
+      to:   "ɔːɡ"
+      when:
+        notBeforeClass: "OG_LOT_AFTER"
+    - from: "ɑɡ"
+      to:   "ɔɡ"
+      when:
+        notBeforeClass: "OG_LOT_AFTER"
+
+    # US THOUGHT vowel: make /ɔ(ː)/ more open so it doesn't drift toward an "owe" quality.
+    - from: "ɔː"
+      to:   "ᴐː"
+    - from: "ɔ"
+      to:   "ᴐ"
+
+
+
+    # US English: /-yond/ words are closer to LOT than THOUGHT (Eloquence-ish)
+    - from: "jˈᴐnd"
+      to:   "jˈᴒnd"
+    - from: "jˌᴐnd"
+      to:   "jˌᴒnd"
+    # BIG ONE:
+    # eSpeak's IPA often uses ɜ(ː) for NURSE even in en-us.
+    # Force rhotic NURSE.
+    - from: "ɜː"
+      to:   "ɝː"
+    - from: "ɜ"
+      to:   "ɝ"
+
+    # START lexical set: all /ɑːɹ/ sequences (park, party, shard, card, guard,
+    # garden, carpet, target, market, apartment, remarkable, charming, barn…).
+    # The base ɑ phoneme (F1=700, F2=1330) is extremely open — sounds
+    # "Australian" / "aw-ish" in the formant synth before /ɹ/.
+    # Map to ʌ (F1=580, F2=1200) which gives the more natural American
+    # "ah" quality.  Safe to apply unconditionally: ɑːɹ only appears in
+    # START words.  LOT/PALM have ɑː without a following ɹ, and
+    # PRICE/MOUTH diphthongs are already protected by tie-bar
+    # preReplacements (a͡ɪ, a͡ʊ).
+    - from: "ɑːɹ"
+      to:   "ʌɹ"
+    - from: "ɑɹ"
+      to:   "ʌɹ"
+
+    # Use a dedicated US /r/ variant.
+
+    # NEAR / "ear" words in en-us (fear/hear/dear/ear):
+    # Base en.yaml may brighten word-final /ɪɹ/ toward /iɹ/, which can make these sound too strong.
+    # Undo that brightening only at word end, so fear/hear stay softer (ɪɹ), then r→ɻ below applies.
+    - from: "iɹ"
+      to:   "ɪɹ"
+      when:
+        atWordEnd: true
+    # Safety: if /r/ is already mapped to ɻ earlier in the chain, still undo at word end.
+    - from: "iɻ"
+      to:   "ɪɻ"
+      when:
+        atWordEnd: true
+    - from: "ɹ"
+      to:   "ɻ"
+
+    # In onsets (before a vowel), use the lighter alveolar approximant /ɹ/.
+    # Keep the heavier ɻ for codas (word-final or before consonants).
+    - from: "ɻ"
+      to:   "ɹ"
+      when:
+        beforeClass: VOWELS
+
+
+    # Word-final R: rely on singleWordTuning for final hold.
+    # Don't add extra length mark - it causes "barky" over-stretched R on words like "star", "car".
+    # The retroflex formants (esp. low F3) sound unnatural when held too long.
+
+    # Undo the UK THOUGHT tweak from en.yaml (en.yaml maps ɔː -> ᴏː).
+    - from: "ᴏ"
+      to:   "ɔ"
+
+    # NOTE:
+    # We intentionally *do not* undo the base English fronting of long /uː/.
+    # eSpeak's en-us still outputs uː in many common words (rules, do, you),
+    # and the backer multilingual "u" vowel can make them sound like "roo".
+
+# NOTE: The "ᵿ" (US GOOSE) phoneme is now defined in phonemes.yaml with
+# US-tuned F2 values. No per-language phoneme override needed here.
+
+# US GOOSE diphthong offset: override ɵ for en-us as mid back "oh" glide.
+# The GOOSE diphthong is ᵿ͡ɵ: "ooh" (close back) → "oh" (mid back).
+# ɵ is not used by eSpeak for English, so this override is safe.
+phonemes:
+  "ɵ":
+    _isVowel: true
+    _isVoiced: true
+    cf1: 380
+    cf2: 1100
+    cf3: 2400
+    cf4: 3300
+    cf5: 3750
+    cf6: 4900
+    cb1: 144
+    cb2: 90
+    cb3: 120
+    cb4: 250
+    cb5: 200
+    cb6: 1000
+    cbN0: 100
+    cbNP: 100
+    cfN0: 250
+    cfNP: 200
+    pf1: 420
+    pf2: 1050
+    pf3: 2350
+    pf4: 3300
+    pf5: 3750
+    pf6: 4900
+    pb1: 117
+    pb2: 100
+    pb3: 150
+    pb4: 250
+    pb5: 200
+    pb6: 1000
+    voiceAmplitude: 0.9
