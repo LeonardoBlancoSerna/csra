@@ -1,0 +1,19 @@
+CSRA sound asset notices
+========================
+
+The navigation sound files in navigation/default and keyboard/1blueSwitch are
+from the NVDA navSounds add-on:
+
+  Project: https://github.com/ahmedthebest31/navsounds
+  Author: Ahmed Samy (AhmedTheBest), with contributions by mesteranas
+  License: GNU General Public License, version 2 only (GPL-2.0-only)
+
+The upstream repository is licensed under GPL-2.0. These WAV files are not
+identified as public domain or copyright-free. Their upstream license is
+included in licenses/NAVSOUNDS-GPL-2.0.txt. CSRA copies the selected sound
+resources into its own runtime asset directories; the NVDA plugin code is not
+included. The upstream navigation/default/math.wav file is intentionally
+omitted from CSRA.
+
+The CSRA install, start, and exit chimes are original CSRA assets and are
+licensed with the CSRA distribution.

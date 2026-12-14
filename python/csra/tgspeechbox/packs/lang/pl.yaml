@@ -1,0 +1,569 @@
+# Polish (pl)
+# TGSpeechBox language pack.
+# Polish is syllable-timed with penultimate stress, no phonemic vowel length,
+# heavy consonant clusters, and rich palatalization contrasts.
+#
+# Vowel formant sources:
+#   Klesta 1998 (male speakers), Gonet 1993 (female), Lobacz 1996 (children).
+#   F1-F4 ranges from Gdańsk University of Technology course material.
+#   Nasal vowel acoustics from Styler 2017 (JASA), Chen 1997, Klessa et al. 2020.
+#   Central vowel /ɨ/ from Jassem 2003 (JIPA) and Wierzchowska 1971.
+
+settings:
+  primaryStressDiv: 1.25
+  secondaryStressDiv: 1.07
+
+  # Nasal+stop clusters (punkt, bank) — protect stop from being swallowed at speed
+  stopClosureNasalToStopGapMs: 10
+  stopClosureNasalToStopFadeMs: 2
+
+  # Trill modulation (rolled R). Applied only when the phoneme has _isTrill: true.
+  trillModulationMs: 50
+  trillModulationFadeMs: 2
+
+  # Coarticulation (helps clusters stay intelligible)
+  coarticulationEnabled: true
+  # false (2026-08-21): this key was inert until b8 implemented it; it was
+  # set true here aspirationally.  Freezing pre-b8 behavior — flip back on
+  # after a listening pass.
+  coarticulationFadeIntoConsonants: false
+  coarticulationVelarPinchEnabled: true
+
+  # Safe additions for screen reader use
+  singleWordTuningEnabled: true
+  singleWordFinalHoldMs: 45
+  singleWordFinalFadeMs: 18
+  boundarySmoothingEnabled: true
+
+  # --- Phrase-final lengthening ---
+  # Polish declarative sentences have a falling nuclear contour (H* L-L%).
+  # Nucleus-only mode avoids stretching heavy coda clusters like /stk/ or /ɲtɕ/.
+  phraseFinalLengtheningEnabled: true
+  phraseFinalLengtheningNucleusOnlyMode: true
+  phraseFinalLengtheningFinalSyllableScale: 1.15
+  phraseFinalLengtheningPenultimateSyllableScale: 1.05
+  phraseFinalLengtheningStatementScale: 1.0
+  # Polish yes/no questions rise steeply (+142 Hz female, +81 Hz male per research).
+  # Slight shortening cues the listener that more contour is coming.
+  phraseFinalLengtheningQuestionScale: 0.88
+
+  # --- Microprosody ---
+  # Polish has NO phonemic vowel length. Pre-voiceless shortening is disabled
+  # because there's no "bat vs bad" distinction to cue. All vowels are short
+  # and equal — stretching or shortening by voicing context sounds foreign.
+  microprosodyEnabled: true
+  microprosodyVoicelessF0RaiseEnabled: false
+  microprosodyVoicedF0LowerEnabled: true
+  microprosodyVoicedF0LowerHz: 4.0
+  microprosodyVoicedFricativeLowerScale: 0.5
+  microprosodyFollowingF0Enabled: true
+  microprosodyFollowingVoicelessRaiseHz: 3.0
+  microprosodyFollowingVoicedLowerHz: 2.0
+  microprosodyIntrinsicF0Enabled: true
+  microprosodyIntrinsicF0HighThreshold: 400.0
+  microprosodyIntrinsicF0LowThreshold: 600.0
+  microprosodyIntrinsicF0HighRaiseHz: 3.0
+  microprosodyIntrinsicF0LowDropHz: 2.0
+  microprosodyPreVoicelessShortenEnabled: false
+  microprosodyMaxTotalDeltaHz: 8.0
+
+  # --- Trajectory limit ---
+  # Polish consonant clusters can be massive (5+ consonants word-initially).
+  # Trajectory limiting helps formant transitions stay smooth through clusters
+  # without smearing identity. Values match Hungarian (also cluster-heavy).
+  trajectoryLimitEnabled: true
+  trajectoryLimit:
+    maxHzPerMs:
+      cf2: 24
+      cf3: 22
+      pf2: 18
+      pf3: 22
+
+  # --- Rate compensation ---
+  # Heavy clusters need protection at fast speeds. Polish clusters like
+  # /pʂ/, /stʂ/, /ʑdʑ/ need each segment to maintain minimum identity.
+  rateCompensation:
+    enabled: true
+    minimumDurations:
+      vowelMs: 30
+      fricativeMs: 18
+      stopMs: 4
+      nasalMs: 18
+      liquidMs: 15
+      affricateMs: 12
+      semivowelMs: 30
+      tapMs: 4
+      trillMs: 12
+      voicedConsonantMs: 10
+    wordFinalBonusMs: 3
+    floorSpeedScale: 0.0
+    clusterProportionGuard: true
+    clusterMaxRatioShift: 0.4
+
+  thousandsSeparatorCommaToSpace: true
+
+  dictSuffixes:
+    - "ach"   # locative plural
+    - "ami"   # instrumental plural
+    - "ów"    # genitive plural
+    - "om"    # dative plural
+    - "owi"   # dative singular
+    - "em"    # instrumental singular
+    - "ie"    # locative singular
+    - "y"     # various cases
+    - "a"     # genitive singular
+    - "u"     # dative/locative
+    - "i"     # plural/genitive
+    - "e"     # locative/vocative
+
+normalization:
+  preReplacements:
+    # Map IPA palatalization marker ʲ to internal key (U+E001) to avoid engine bug.
+    - from: "ʲ"
+      to: ""
+
+    # Make sure common Polish affricate spellings are treated as single tokens.
+    - from: "tɕ"
+      to: "t͡ɕ"
+    - from: "dʑ"
+      to: "d͡ʑ"
+    - from: "tʂ"
+      to: "t͡ʂ"
+    - from: "dʐ"
+      to: "d͡ʐ"
+    - from: "tʃ"
+      to: "t͡ʃ"
+    - from: "dʒ"
+      to: "d͡ʒ"
+
+  replacements:
+    # eSpeak Polish uses the palatalization marker ʲ on consonants.
+    # With the greedy tokenizer we keep ʲ as its own token (phonemes.yaml defines a subtle ʲ offglide).
+
+    # Some eSpeak outputs use plain 'y' for /ɨ/.
+    - from: "y"
+      to: "ɨ"
+
+    # If an approximant R sneaks in (from other IPA sources), force it to the trill key.
+    - from: "ɹ"
+      to: "r"
+
+
+    # Polish /ɨ/ ("y") is tuned in phonemes.yaml; keep it as ɨ.
+
+    # eSpeak Polish reduces many unstressed /a/ to ɐ, but Polish doesn't really
+    # do vowel reduction like that. Keep it as a clearer /a/.
+    - from: "ɐ"
+      to: "a"
+
+    # eSpeak Polish emits nasal vowels ɔ̃/ɛ̃ in word-final and pre-fricative
+    # positions (e.g. "są" → sˈɔ̃, "mięso" → mʲˈɛ̃sɔ). These now have
+    # dedicated phoneme entries in phonemes.yaml with proper nasal coupling
+    # (caNP=0.40, cfN0=380-400 Hz) based on Styler 2017 / Chen 1997.
+    # Pre-consonant contexts (ręka → rˈɛŋka, kąt → kˈɔnt) are already
+    # decomposed by eSpeak into vowel+nasal consonant, which is correct Polish.
+
+    # Safety: some IPA sources use velarized-l symbols for Polish "ł".
+    # eSpeak usually already outputs /w/, but keep a fallback.
+    - from: "ɫ"
+      to: "w"
+    - from: "l̴"
+      to: "w"
+
+    # H / CH – Polish velar fricative (fallback).
+    - from: "h"
+      to: "x"
+    - from: "ɦ"
+      to: "x"
+
+    # eSpeak writes Polish cz/dż as tʃ/dʒ (which default.yaml turns into t͡ʃ/d͡ʒ).
+    # Polish cz/dż are typically retroflex t͡ʂ/d͡ʐ.
+    - from: "t͡ʃ"
+      to: "t͡ʂ"
+    - from: "d͡ʒ"
+      to: "d͡ʐ"
+
+    # eSpeak approximates Polish retroflex sibilants using ʃ/ʒ.
+    # Map them to Polish-style ʂ/ʐ to better match the language.
+    - from: "ʃ"
+      to: "ʂ"
+    - from: "ʒ"
+      to: "ʐ"
+
+# Polish sibilant loci (beta 10). Polish contrasts a hard, retroflex series
+# (sz, rz/ż, cz, dż) with a soft, alveolo-palatal one (ś, ź, ć, dź). The
+# alveolo-palatals are cued mainly by the formant pattern at the following
+# vowel's onset and palatalize it strongly (Bukmaier, Harrington & Kleber 2016,
+# JIPA, DOI 10.1017/S0025100316000062; Żygis et al. 2023, J. Phonetics,
+# DOI 10.1016/j.wocn.2023.101227); without the vowel transitions the two
+# series become confusable (Nowak 2006, J. Phonetics, DOI
+# 10.1016/j.wocn.2005.03.001). So the two series are held 700 Hz apart in
+# F3 and 400 Hz in F2 at the transition (hard 1800/2500, soft 2200/3200), the
+# separation an ETI-Eloquence-lineage reference render settled on by ear out
+# of three candidate pairs. The shared inventory (used by sv, en-gb) keeps its
+# values; these apply to Polish only.
+phonemes:
+  "ʂ":
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: false
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 220
+    cb2: 75
+    cb3: 225
+    cb4: 450
+    cb5: 800
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 1800
+    cf3: 2500
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 200
+    pb2: 100
+    pb3: 300
+    pb4: 450
+    pb5: 800
+    pb6: 1650
+    pf1: 300
+    pf2: 1800
+    pf3: 2500
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0
+  "ʐ":
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: true
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 77
+    cb2: 45
+    cb3: 210
+    cb4: 450
+    cb5: 800
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 1800
+    cf3: 2500
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 70
+    pb2: 60
+    pb3: 280
+    pb4: 450
+    pb5: 800
+    pb6: 1650
+    pf1: 300
+    pf2: 1800
+    pf3: 2500
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0.9
+  "t͡ʂ":
+    _isAfricate: true
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: false
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 220
+    cb2: 75
+    cb3: 225
+    cb4: 450
+    cb5: 800
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 1800
+    cf3: 2500
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 200
+    pb2: 100
+    pb3: 300
+    pb4: 450
+    pb5: 800
+    pb6: 1650
+    pf1: 300
+    pf2: 1800
+    pf3: 2500
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0
+  "d͡ʐ":
+    _isAfricate: true
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: true
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 77
+    cb2: 45
+    cb3: 210
+    cb4: 450
+    cb5: 800
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 1800
+    cf3: 2500
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 200
+    pb2: 100
+    pb3: 300
+    pb4: 450
+    pb5: 800
+    pb6: 1650
+    pf1: 300
+    pf2: 1800
+    pf3: 2500
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0.9
+  "ɕ":
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: false
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 220
+    cb2: 75
+    cb3: 225
+    cb4: 380
+    cb5: 600
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 2200
+    cf3: 3200
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 200
+    pb2: 100
+    pb3: 300
+    pb4: 380
+    pb5: 600
+    pb6: 1650
+    pf1: 300
+    pf2: 2200
+    pf3: 3200
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0
+  "ʑ":
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: true
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 77
+    cb2: 45
+    cb3: 210
+    cb4: 380
+    cb5: 600
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 2200
+    cf3: 3200
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 70
+    pb2: 60
+    pb3: 300
+    pb4: 380
+    pb5: 600
+    pb6: 1650
+    pf1: 300
+    pf2: 2200
+    pf3: 3200
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0.9
+  "t͡ɕ":
+    _isAfricate: true
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: false
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 220
+    cb2: 75
+    cb3: 225
+    cb4: 380
+    cb5: 600
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 2200
+    cf3: 3200
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 200
+    pb2: 100
+    pb3: 300
+    pb4: 380
+    pb5: 600
+    pb6: 1650
+    pf1: 300
+    pf2: 2200
+    pf3: 3200
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0
+  "d͡ʑ":
+    _isAfricate: true
+    _isLiquid: false
+    _isNasal: false
+    _isStop: false
+    _isVoiced: true
+    _isVowel: false
+    aspirationAmplitude: 0
+    caNP: 0
+    cb1: 77
+    cb2: 45
+    cb3: 210
+    cb4: 380
+    cb5: 600
+    cb6: 1500
+    cbN0: 100
+    cbNP: 100
+    cf1: 300
+    cf2: 2200
+    cf3: 3200
+    cf4: 3498
+    cf5: 3975
+    cf6: 4900
+    cfN0: 250
+    cfNP: 200
+    fricationAmplitude: 1
+    pa1: 0
+    pa2: 0
+    pa3: 0.4666666667
+    pa4: 0.4
+    pa5: 0.4
+    pa6: 0.3833333333
+    parallelBypass: 0
+    pb1: 200
+    pb2: 100
+    pb3: 300
+    pb4: 380
+    pb5: 600
+    pb6: 1650
+    pf1: 300
+    pf2: 2200
+    pf3: 3200
+    pf4: 3498
+    pf5: 3975
+    pf6: 4900
+    voiceAmplitude: 0.9

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["maturin>=1.0,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "csra"
+version = "0.1.0"
+description = "Experimental Windows screen reader prototype based on UI Automation"
+requires-python = ">=3.8"
+license = "GPL-3.0-only"
+license-files = [
+    "LICENSE-MIT-CSRA.txt",
+    "TGSpeechBox/LICENSE",
+    "TGSpeechBox/espeak-phonemizer/LICENSE-GPL3.txt",
+    "python/csra/assets/sounds/SOUND-ASSET-NOTICES.txt",
+    "python/csra/assets/sounds/licenses/NAVSOUNDS-GPL-2.0.txt",
+]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+]
+dependencies = [
+    "pywin32>=306; sys_platform == 'win32'",
+    "wxPython>=4.2; sys_platform == 'win32'",
+]
+
+[project.scripts]
+csra = "csra.main:main"
+csra-plugin = "csra.pluginlang:main"
+
+[tool.maturin]
+python-source = "python"
+module-name = "csra.csra_core"
+include = [
+    { path = "python/csra/locale/**/*", format = ["sdist", "wheel"] },
+    { path = "python/csra/tgspeechbox/**/*", format = ["sdist", "wheel"] },
+    { path = "python/csra/assets/**/*", format = ["sdist", "wheel"] },
+    { path = "LICENSE-MIT-CSRA.txt", format = ["sdist", "wheel"] },
+    { path = "TGSpeechBox/LICENSE", format = ["sdist", "wheel"] },
+    { path = "TGSpeechBox/espeak-phonemizer/LICENSE-GPL3.txt", format = ["sdist", "wheel"] },
+]
+exclude = [
+    "python/csra/csra_core.cp313-win_amd64.pyd",
+    "python/csra/csra_core.pdb",
+    "python/csra/tgspeechbox/**/__pycache__/**",
+    "python/csra/tgspeechbox/**/*.pyc",
+]

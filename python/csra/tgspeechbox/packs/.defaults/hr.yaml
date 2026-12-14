@@ -1,0 +1,97 @@
+# Croatian (hr)
+
+settings:
+
+  # Trill modulation (rolled R). Applied only when the phoneme has _isTrill: true.
+  trillModulationMs: 50
+  trillModulationFadeMs: 2
+
+  # Croatian eSpeak IPA uses the length mark (ː) for long vowels.
+  # Per Pletikos 2007 (Acoustic description of Croatian accents),
+  # long vowels avg 190ms vs 123ms short = ~1.55x ratio. Raise from
+  # the prior conservative 1.15 toward that empirical target.
+  lengthenedScale: 1.4
+
+  # Nasal+stop clusters — protect stop from being swallowed at speed
+  stopClosureNasalToStopGapMs: 10
+  stopClosureNasalToStopFadeMs: 2
+
+  # Single-word utterance final-fade. Without this, word-final stops like
+  # /t/ in "let" or "put" get their release bursts truncated by abrupt
+  # utterance cutoff — Mario reported TGSB sounds "German" partly because
+  # word-final stops drop entirely. Match the German/Bulgarian/Danish
+  # ~18ms fade so the release burst can decay through the cascade.
+  singleWordTuningEnabled: true
+  singleWordFinalHoldMs: 30
+  singleWordFinalFadeMs: 30
+  clauseFinalFadeMs: 15
+
+  thousandsSeparatorCommaToSpace: true
+
+  dictSuffixes:
+    - "ima"   # dative/instrumental/locative plural
+    - "ama"   # dative plural (feminine)
+    - "om"    # instrumental singular
+    - "em"    # instrumental singular
+    - "a"     # genitive singular
+    - "u"     # dative/locative singular
+    - "e"     # accusative/vocative
+    - "i"     # locative/dative/plural
+
+normalization:
+  replacements:
+    # Map IPA palatalization marker ʲ to internal key (U+E001) to avoid engine bug.
+    - from: "ʲ"
+      to: ""
+
+    # Use the trill key for Croatian /r/ so trill modulation can apply.
+    - from: "ɾ"
+      to: "r"
+
+    # eSpeak hr emits /æ/ for word-final unstressed /a/ ("kava" → kˈavæ).
+    # Earlier this was collapsed to a_open assuming "Croatian wants plain /a/",
+    # but Tomi's ear-test 2026-04-26 confirmed Croatian listeners hear a
+    # subtle stressed/unstressed vowel quality shift. Mapping /æ/ to base /æ/
+    # (cf1=620, cf2=1780) was too front ("káveh"); base /a/ (cf1=600,
+    # cf2=1430) gives a subtle central raise without the front pull.
+    - from: "æ"
+      to: a
+
+    # === CROATIAN VOWEL TUNING ===
+    # Croatian has 5 pure vowels. Base phonemes too centralized.
+    #
+    # Per Bašić 2023 (Croatian/Serbian formant normalization study),
+    # Croatian /u/ and /o/ are MORE FRONTAL than their Finnish/Hungarian
+    # counterparts — because Slavic 5-vowel systems have no front-rounded
+    # vowels (y, ø) pushing /u/ /o/ back. Spanish 5-vowel cardinals are
+    # closer to Slavic targets than Finnish 7-vowel /u/ /o/.
+    #
+    # Borrow comparison (cf1 / cf2):
+    #   u_fi: 290 / 630   ← previous borrow, too back
+    #   u_es: 300 / 780   ← Slavic-appropriate frontality
+    #   o_fi: 390 / 730   ← previous borrow, too back
+    #   o_es: 490 / 910   ← Slavic-appropriate frontality
+    #
+    # i_hu (275/2320) and e_fi (395/2070) and a_open (720/1200)
+    # are within reasonable tolerance of Croatian targets.
+    #
+    # NOTE: same logic likely applies to Slovak (sk.yaml) and Czech
+    # (cs.yaml) which share the identical Finnish-borrow pattern.
+    # Not propagating without their respective tester validation.
+    - from: i
+      to: i_hu
+    - from: u
+      to: u_es
+    - from: o
+      to: o_es
+    # Croatian /e/ is open-mid like Hungarian /ɛ/, not closed like Finnish /e/.
+    # Bašić 2023 Croatian /e/ ≈ F1=470, F2=1900. ɛ_hu (555/1870) is the
+    # closest existing borrow (~90 Hz Euclidean); e_fi (395/2070) sounded
+    # like Hungarian "é" (close /e/) per Tomi's ear-test on `let` 2026-04-26.
+    # Also map raw /ɛ/ which eSpeak hr emits for "let", "selo" etc.
+    - from: e
+      to: ɛ_hu
+    - from: ɛ
+      to: ɛ_hu
+    - from: a
+      to: a_open
