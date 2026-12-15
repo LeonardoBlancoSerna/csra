@@ -31,6 +31,18 @@ class SecurityTests(unittest.TestCase):
             engine.speak("CSRA ready")
         self.assertEqual(engine.voice.Speak.call_count, 2)
 
+    def test_sapi5_pitch_escapes_markup_in_accessible_text(self):
+        engine = object.__new__(SAPI5Engine)
+        engine.voice = Mock()
+        engine.pitch_pct = 100
+
+        engine.speak("Save & <close>")
+
+        engine.voice.Speak.assert_called_once_with(
+            "<pitch absmiddle='10'>Save &amp; &lt;close&gt;</pitch>",
+            1 | 2 | 8,
+        )
+
     def test_manager_saves_config_to_configured_location(self):
         with tempfile.TemporaryDirectory() as directory:
             manager = object.__new__(TTSManager)

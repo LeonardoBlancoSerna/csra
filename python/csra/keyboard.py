@@ -34,6 +34,7 @@ VK_W = 0x57
 VK_G = 0x47
 VK_U = 0x55
 VK_P = 0x50
+VK_R = 0x52
 VK_DIGIT_FIRST = 0x31
 VK_DIGIT_LAST = 0x36
 VK_UP = 0x26
@@ -86,11 +87,13 @@ class CSRAKeyboardHook:
         is_web_mode_active=None,
         is_editing_active=None,
         on_typing=None,
+        on_toggle_screen_review=None,
     ):
         self.on_open_menu = on_open_menu
         self.on_silence = on_silence
         self.on_navigate = on_navigate
         self.on_toggle_web_mode = on_toggle_web_mode
+        self.on_toggle_screen_review = on_toggle_screen_review
         self.on_navigate_web = on_navigate_web
         self.is_web_mode_active = is_web_mode_active or (lambda: False)
         self.is_editing_active = is_editing_active or (lambda: False)
@@ -106,6 +109,7 @@ class CSRAKeyboardHook:
         self._direction_keys_down = set()
         self._web_keys_down = set()
         self._space_down = False
+        self._review_down = False
 
         self.hook_id = None
         self.hook_proc_ref = None
@@ -140,6 +144,8 @@ class CSRAKeyboardHook:
                 self.insert_used_as_modifier = True
             elif vk == VK_C and is_keyup:
                 self._menu_down = False
+            elif vk == VK_R and is_keyup:
+                self._review_down = False
             return user32.CallNextHookEx(self.hook_id, nCode, wParam, lParam)
 
         if vk in (VK_CONTROL, VK_LCONTROL, VK_RCONTROL):
@@ -187,6 +193,8 @@ class CSRAKeyboardHook:
             self._menu_down = False
         if vk == VK_SPACE and is_keyup:
             self._space_down = False
+        if vk == VK_R and is_keyup:
+            self._review_down = False
         if vk in (VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT) and is_keyup:
             self._direction_keys_down.discard(vk)
 
@@ -219,6 +227,19 @@ class CSRAKeyboardHook:
                         except Exception as error:
                             print("Error toggling web mode:", error)
                     self._space_down = True
+                    if self.caps_down:
+                        self.caps_used_as_modifier = True
+                    if self.insert_down:
+                        self.insert_used_as_modifier = True
+                return 1
+            if vk == VK_R:
+                if is_keydown:
+                    if not self._review_down and self.on_toggle_screen_review:
+                        try:
+                            self.on_toggle_screen_review()
+                        except Exception as error:
+                            print("Error toggling screen review:", error)
+                    self._review_down = True
                     if self.caps_down:
                         self.caps_used_as_modifier = True
                     if self.insert_down:

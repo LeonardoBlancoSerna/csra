@@ -13,6 +13,7 @@ from csra.addons import (
     install_addon,
 )
 from csra.localization import _, detect_system_language, set_language, available_languages
+from csra.java_access_bridge import enable_bridge, is_bridge_enabled
 from csra.sounds import (
     get_sound_themes,
     get_keyboard_sound_themes,
@@ -367,12 +368,37 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         )
         sizer_general.Add(lbl_proteccion, 0, wx.ALL | wx.EXPAND, 8)
 
+        sizer_general.Add(
+            wx.StaticLine(panel_general),
+            0,
+            wx.EXPAND | wx.ALL,
+            8,
+        )
+        sizer_general.Add(
+            wx.StaticText(panel_general, label=_("Java Access Bridge setup")),
+            0,
+            wx.LEFT | wx.RIGHT | wx.TOP,
+            8,
+        )
+        self.lbl_jab_status = wx.StaticText(panel_general, label="")
+        self.lbl_jab_status.Wrap(500)
+        sizer_general.Add(self.lbl_jab_status, 0, wx.ALL | wx.EXPAND, 8)
+        self.btn_enable_jab = wx.Button(
+            panel_general,
+            label=_("Prepare Java applications for Java Access Bridge"),
+        )
+        self.btn_enable_jab.Bind(wx.EVT_BUTTON, self.al_habilitar_jab)
+        sizer_general.Add(self.btn_enable_jab, 0, wx.ALL, 8)
+        self._actualizar_estado_jab()
+
         lbl_atajos = wx.StaticText(
             panel_general,
             label=_("Main keyboard shortcuts:\n"
                   "â€¢ Caps Lock or Insert: CSRA modifier key\n"
                   "â€¢ CSRA + C: Open the CSRA menu\n"
                   "â€¢ CSRA + Space: Toggle web mode\n"
+                  "â€¢ CSRA + R: Start or stop screen review\n"
+                  "â€¢ Screen review arrows: Left/right move by screen order; up/down move to parent/child containers\n"
                   "â€¢ Web mode: H/L/I/E/W/G/U/S/C/P and numbers; Shift reverses\n"
                   "â€¢ CSRA + Arrows: Parent, first child, and siblings\n"
                   "â€¢ Control (Ctrl): Silence speech immediately\n"
@@ -1143,6 +1169,63 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             0,
         )
         self.combo_keyboard_theme.SetSelection(keyboard_index)
+
+    def _actualizar_estado_jab(self):
+        try:
+            enabled = is_bridge_enabled()
+        except OSError as error:
+            self.lbl_jab_status.SetLabel(
+                _("Could not read the Java accessibility settings: {}").format(error)
+            )
+            self.btn_enable_jab.Enable()
+            return
+
+        if enabled:
+            self.lbl_jab_status.SetLabel(
+                _(
+                    "Java Access Bridge is enabled in .accessibility.properties. "
+                    "CSRA can announce focused Java controls only; screen review "
+                    "and object navigation are not supported for Java. "
+                    "Restart Java applications for this setting to take effect."
+                )
+            )
+            self.btn_enable_jab.Disable()
+        else:
+            self.lbl_jab_status.SetLabel(
+                _(
+                    "The per-user Java Access Bridge setting is not enabled. CSRA can add "
+                    "the same properties used by NVDA. The CSRA reader announces focused "
+                    "Java controls only; screen review and object navigation are not supported."
+                )
+            )
+            self.btn_enable_jab.Enable()
+        self.lbl_jab_status.Wrap(500)
+        self.Layout()
+
+    def al_habilitar_jab(self, event):
+        confirm = wx.MessageBox(
+            _(
+                "CSRA will add Java Access Bridge settings to your per-user "
+                ".accessibility.properties file and preserve existing entries. "
+                "You must restart Java applications for the change to take effect. "
+                "CSRA supports focus announcements for Java controls only. Continue?"
+            ),
+            _("Enable Java Access Bridge"),
+            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
+            self,
+        )
+        if confirm != wx.YES:
+            return
+        try:
+            enable_bridge()
+        except (OSError, ValueError) as error:
+            wx.MessageBox(
+                _("Could not update Java accessibility settings: {}").format(error),
+                _("Java Access Bridge"),
+                wx.OK | wx.ICON_ERROR,
+                self,
+            )
+        self._actualizar_estado_jab()
 
     def al_aceptar(self, event):
         synth, indice_voz, velocidad, tono, volumen = self._obtener_ajustes_actuales()
