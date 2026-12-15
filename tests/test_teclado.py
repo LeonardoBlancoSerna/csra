@@ -15,6 +15,7 @@ from csra.keyboard import (
     VK_CAPITAL,
     VK_UP,
     VK_RIGHT,
+    VK_R,
     VK_SPACE,
     WM_KEYDOWN,
     WM_KEYUP,
@@ -47,6 +48,20 @@ class KeyboardHookTests(unittest.TestCase):
             self._send(hook, VK_INSERT, WM_KEYDOWN)
             first = self._send(hook, VK_SPACE, WM_KEYDOWN)
             self._send(hook, VK_SPACE, WM_KEYDOWN)
+        self.assertEqual(toggles, [True])
+        self.assertEqual(first, 1)
+
+    def test_modifier_r_toggles_screen_review_once_on_key_repeat(self):
+        toggles = []
+        hook = CSRAKeyboardHook(
+            on_toggle_screen_review=lambda: toggles.append(True)
+        )
+        with patch("csra.keyboard.user32.CallNextHookEx", return_value=0):
+            self._send(hook, VK_INSERT, WM_KEYDOWN)
+            first = self._send(hook, VK_R, WM_KEYDOWN)
+            self._send(hook, VK_R, WM_KEYDOWN)
+            self._send(hook, VK_R, WM_KEYUP)
+            self._send(hook, VK_INSERT, WM_KEYUP)
         self.assertEqual(toggles, [True])
         self.assertEqual(first, 1)
 

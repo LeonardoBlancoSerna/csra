@@ -5,7 +5,7 @@ from unittest.mock import Mock, call
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
-from csra.main import CSRAApp
+from csra.main import CSRAApp, UIAWorker
 
 
 class WebModeTests(unittest.TestCase):
@@ -44,6 +44,42 @@ class WebModeTests(unittest.TestCase):
         app._on_progress(40)
         app._on_progress(101)
         self.assertEqual(app.sounds.play_progress.call_args_list, [call(40), call(100)])
+
+    def test_screen_review_directions_use_the_review_cursor(self):
+        worker = UIAWorker(Mock(), Mock(), Mock())
+        worker.screen_review_active = True
+
+        worker.navigate("parent")
+        worker.navigate("next")
+
+        self.assertEqual(
+            worker._queue.get_nowait()[0:2],
+            ("navigate_screen_review", ("parent",)),
+        )
+        self.assertEqual(
+            worker._queue.get_nowait()[0:2],
+            ("navigate_screen_review", ("next",)),
+        )
+
+    def test_toggle_screen_review_requests_the_core_and_reports_state(self):
+        app = self._app()
+        app.screen_review_mode = False
+
+        app._toggle_screen_review()
+
+        app.core.set_screen_review.assert_called_once_with(
+            True, app._on_screen_review_changed
+        )
+        self.assertTrue(app.screen_review_mode)
+
+    def test_empty_screen_review_returns_to_normal_navigation(self):
+        app = self._app()
+        app.screen_review_mode = True
+
+        app._on_screen_review_changed(None, None, True)
+
+        self.assertFalse(app.screen_review_mode)
+        app.tts.speak.assert_called_once()
 
 
 if __name__ == "__main__":

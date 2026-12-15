@@ -10,6 +10,7 @@ import time
 import wave
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
+from xml.sax.saxutils import escape
 import win32com.client
 import winsound
 from csra.sounds import default_keyboard_sound_theme, default_sound_theme
@@ -177,7 +178,7 @@ class SAPI5Engine(BaseTTS):
             sapi_pitch = int(round((self.pitch_pct / 100.0) * 20.0 - 10.0))
             if sapi_pitch != 0:
                 flags |= 8
-                xml_text = f"<pitch absmiddle='{sapi_pitch}'>{text}</pitch>"
+                xml_text = f"<pitch absmiddle='{sapi_pitch}'>{escape(text)}</pitch>"
                 self.voice.Speak(xml_text, flags)
             else:
                 self.voice.Speak(text, flags)
@@ -366,8 +367,6 @@ class SAPI5Engine(BaseTTS):
             flags = 2
             tono = int(round((pitch_pct / 100.0) * 20.0 - 10.0))
             if tono:
-                from xml.sax.saxutils import escape
-
                 texto = f"<pitch absmiddle='{tono}'>{escape(texto)}</pitch>"
                 flags |= 8
             voice.Speak(texto, flags | 1)

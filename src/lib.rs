@@ -1,7 +1,16 @@
 extern crate windows_core;
 
+mod accessibility;
 mod upsampler;
 
+use accessibility::{
+    msaa_monitor::MsaaEventMonitor,
+    provider::{self, Provider},
+    uia::{
+        describir_elemento, es_campo_protegido, extraer_texto_elemento, obtener_estados_elemento,
+        obtener_tipo_control, obtener_valor_control_dinamico,
+    },
+};
 use once_cell::sync::Lazy;
 use pyo3::prelude::*;
 use std::collections::HashMap;
@@ -9,6 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use windows::{
     core::*,
+    Win32::Foundation::{HWND, RECT},
     Win32::System::{Com::*, Ole::*},
     Win32::UI::Accessibility::*,
 };
@@ -17,6 +27,16 @@ use windows::{
 static CALLBACK_REGISTRY: Lazy<Mutex<HashMap<usize, PyObject>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 static ID_COUNTER: AtomicUsize = AtomicUsize::new(1);
+const MAX_SCREEN_REVIEW_ITEMS: usize = 2048;
+const MAX_SCREEN_REVIEW_VISITED: usize = 8192;
+const MAX_SCREEN_REVIEW_DEPTH: usize = 64;
+
+struct ScreenReviewItem {
+    element: IUIAutomationElement,
+    parent: Option<usize>,
+    rect: RECT,
+    traversal_index: usize,
+}
 
 struct ComEnHilo<T>(T);
 
@@ -30,172 +50,6 @@ impl<T> ComEnHilo<T> {
     }
 }
 
-// --- UTILIDADES DE UI AUTOMATION ---
-
-pub fn es_campo_protegido(element: &IUIAutomationElement) -> bool {
-    unsafe {
-        match element.CurrentIsPassword() {
-            Ok(is_password) => is_password.as_bool(),
-            Err(_) => true,
-        }
-    }
-}
-
-#[allow(non_upper_case_globals)]
-pub fn obtener_estados_elemento(element: &IUIAutomationElement) -> String {
-    let mut estados = Vec::new();
-
-    unsafe {
-        if let Ok(is_enabled) = element.CurrentIsEnabled() {
-            if !is_enabled.as_bool() {
-                estados.push("no disponible");
-            }
-        }
-
-        if let Ok(pattern_obj) = element.GetCurrentPattern(UIA_TogglePatternId) {
-            if let Ok(toggle_pattern) = pattern_obj.cast::<IUIAutomationTogglePattern>() {
-                if let Ok(state) = toggle_pattern.CurrentToggleState() {
-                    match state {
-                        ToggleState_On => estados.push("marcado"),
-                        ToggleState_Off => estados.push("sin marcar"),
-                        ToggleState_Indeterminate => estados.push("casilla parcialmente marcada"),
-                        _ => {}
-                    }
-                }
-            }
-        }
-
-        if let Ok(pattern_obj) = element.GetCurrentPattern(UIA_SelectionItemPatternId) {
-            if let Ok(select_pattern) = pattern_obj.cast::<IUIAutomationSelectionItemPattern>() {
-                if let Ok(is_selected) = select_pattern.CurrentIsSelected() {
-                    if is_selected.as_bool() {
-                        estados.push("seleccionado");
-                    }
-                }
-            }
-        }
-
-        if let Ok(pattern_obj) = element.GetCurrentPattern(UIA_ExpandCollapsePatternId) {
-            if let Ok(expand_pattern) = pattern_obj.cast::<IUIAutomationExpandCollapsePattern>() {
-                if let Ok(state) = expand_pattern.CurrentExpandCollapseState() {
-                    match state {
-                        ExpandCollapseState_Expanded => estados.push("expandido"),
-                        ExpandCollapseState_Collapsed => estados.push("contraído"),
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-
-    estados.join(" ")
-}
-
-pub fn extraer_texto_elemento(element: &IUIAutomationElement) -> Option<String> {
-    unsafe {
-        if let Ok(pattern_obj) = element.GetCurrentPattern(UIA_TextPatternId) {
-            if let Ok(text_pattern) = pattern_obj.cast::<IUIAutomationTextPattern>() {
-                if let Ok(selection_array) = text_pattern.GetSelection() {
-                    if selection_array.Length().unwrap_or(0) > 0 {
-                        if let Ok(range) = selection_array.GetElement(0) {
-                            if let Ok(texto_sel) = range.GetText(256) {
-                                let t = texto_sel.to_string();
-                                if !t.is_empty() {
-                                    return Some(t);
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Ok(document_range) = text_pattern.DocumentRange() {
-                    if let Ok(texto_doc) = document_range.GetText(256) {
-                        let t = texto_doc.to_string();
-                        if !t.is_empty() {
-                            return Some(t);
-                        }
-                    }
-                }
-            }
-        }
-
-        if let Ok(pattern_obj) = element.GetCurrentPattern(UIA_ValuePatternId) {
-            if let Ok(value_pattern) = pattern_obj.cast::<IUIAutomationValuePattern>() {
-                if let Ok(val) = value_pattern.CurrentValue() {
-                    let t = val.to_string();
-                    if !t.is_empty() {
-                        return Some(t.chars().take(256).collect());
-                    }
-                }
-            }
-        }
-    }
-
-    None
-}
-
-fn obtener_valor_control_dinamico(
-    element: &IUIAutomationElement,
-) -> Option<(String, String)> {
-    if es_campo_protegido(element) {
-        return None;
-    }
-    let control_type = unsafe { element.CurrentControlType().ok()?.0 };
-    let role = match control_type {
-        50003 => "combobox",
-        50015 => "slider",
-        _ => return None,
-    };
-
-    let value = unsafe {
-        if control_type == 50015 {
-            let pattern = element
-                .GetCurrentPattern(UIA_RangeValuePatternId)
-                .ok()?
-                .cast::<IUIAutomationRangeValuePattern>()
-                .ok()?;
-            let value = pattern.CurrentValue().ok()?;
-            let minimum = pattern.CurrentMinimum().ok()?;
-            let maximum = pattern.CurrentMaximum().ok()?;
-            let formatted = if value.fract().abs() < 0.0001 {
-                format!("{value:.0}")
-            } else {
-                format!("{value:.2}")
-            };
-            if maximum > minimum {
-                let percentage = ((value - minimum) / (maximum - minimum) * 100.0)
-                    .clamp(0.0, 100.0);
-                format!("{formatted} ({percentage:.0}%)")
-            } else {
-                formatted
-            }
-        } else {
-            let pattern = element
-                .GetCurrentPattern(UIA_SelectionPatternId)
-                .ok()?
-                .cast::<IUIAutomationSelectionPattern>()
-                .ok()?;
-            let selection = pattern.GetCurrentSelection().ok()?;
-            let length = selection.Length().ok()?;
-            let mut selected_names = Vec::new();
-            for index in 0..length.min(16) {
-                let selected = match selection.GetElement(index) {
-                    Ok(selected) => selected,
-                    Err(_) => continue,
-                };
-                let name = selected.CurrentName().ok()?.to_string();
-                if !name.is_empty() {
-                    selected_names.push(name.chars().take(256).collect::<String>());
-                }
-            }
-            if selected_names.is_empty() {
-                return None;
-            }
-            selected_names.join(", ")
-        }
-    };
-    Some((value, role.to_string()))
-}
-
 // --- MANEJADOR DE EVENTOS DE FOCO ---
 #[windows::core::implement(IUIAutomationFocusChangedEventHandler)]
 struct FocusEventHandler {
@@ -207,18 +61,27 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler {
     fn HandleFocusChangedEvent(&self, sender: Option<&IUIAutomationElement>) -> Result<()> {
         if let Some(element) = sender {
             unsafe {
+                let hwnd = element.CurrentNativeWindowHandle().unwrap_or_default();
+                if !provider::claim_window(hwnd, Provider::Uia) {
+                    return Ok(());
+                }
                 let es_protegido = es_campo_protegido(element);
 
                 let texto_anuncio = if es_protegido {
                     // No se consulta ni se anuncia ninguna propiedad textual de un campo protegido.
                     "protected field".to_string()
                 } else {
-                    let name = element.CurrentName().unwrap_or_default().to_string();
+                    let name = element
+                        .CurrentName()
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
                     let localized_type = element
                         .CurrentLocalizedControlType()
                         .unwrap_or_default()
                         .to_string();
                     let estados = obtener_estados_elemento(element);
+                    let texto = extraer_texto_elemento(element);
+                    let valor = obtener_valor_control_dinamico(element);
                     let mut partes = Vec::new();
                     if !name.is_empty() {
                         partes.push(name.chars().take(256).collect());
@@ -226,10 +89,10 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler {
                     if !localized_type.is_empty() {
                         partes.push(localized_type.chars().take(128).collect());
                     }
-                    if let Some(texto) = extraer_texto_elemento(element) {
+                    if let Some(texto) = texto {
                         partes.push(format!("content: {}", texto));
                     }
-                    if let Some((valor, _)) = obtener_valor_control_dinamico(element) {
+                    if let Some((valor, _)) = valor {
                         partes.push(format!("value: {}", valor));
                     }
                     if !estados.is_empty() {
@@ -237,6 +100,10 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler {
                     }
                     partes.join(" ")
                 };
+                if texto_anuncio.trim().is_empty() {
+                    provider::release_window(hwnd, Provider::Uia);
+                    return Ok(());
+                }
 
                 let control_type = obtener_tipo_control(element);
                 let editable = control_type == "edit";
@@ -275,12 +142,15 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler_Impl {
 pub struct CSRACore {
     automation: Option<IUIAutomation>,
     focus_handler: Option<IUIAutomationFocusChangedEventHandler>,
+    msaa_monitor: Option<MsaaEventMonitor>,
     callback_id: Option<usize>,
     navigation_anchor: Option<IUIAutomationElement>,
     navigation_cursor: Option<IUIAutomationElement>,
     navigation_web_root: Option<IUIAutomationElement>,
     navigation_text_anchor: Option<IUIAutomationElement>,
     navigation_text_cursor: Option<IUIAutomationTextRange>,
+    screen_review_items: Vec<ScreenReviewItem>,
+    screen_review_cursor: Option<usize>,
     com_initialized: bool,
 }
 
@@ -308,12 +178,15 @@ impl CSRACore {
             Ok(CSRACore {
                 automation: Some(automation),
                 focus_handler: None,
+                msaa_monitor: None,
                 callback_id: None,
                 navigation_anchor: None,
                 navigation_cursor: None,
                 navigation_web_root: None,
                 navigation_text_anchor: None,
                 navigation_text_cursor: None,
+                screen_review_items: Vec::new(),
+                screen_review_cursor: None,
                 com_initialized,
             })
         }
@@ -374,6 +247,31 @@ impl CSRACore {
             }
         }
         Ok(())
+    }
+
+    fn start_msaa_listener(&mut self, callback: PyObject) -> PyResult<()> {
+        if self.msaa_monitor.is_some() {
+            return Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                "MSAA event monitor is already running",
+            ));
+        }
+        self.msaa_monitor = Some(
+            MsaaEventMonitor::start(callback)
+                .map_err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>)?,
+        );
+        Ok(())
+    }
+
+    fn stop_msaa_listener(&mut self, py: Python<'_>) -> PyResult<()> {
+        if let Some(monitor) = self.msaa_monitor.take() {
+            py.allow_threads(move || monitor.stop())
+                .map_err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>)?;
+        }
+        Ok(())
+    }
+
+    fn foreground_is_java_access_bridge(&self) -> bool {
+        provider::foreground_is_java_access_bridge()
     }
 
     fn navigate_parent(&mut self, py: Python<'_>) -> PyResult<Option<String>> {
@@ -495,6 +393,9 @@ impl CSRACore {
     }
 
     fn get_focused_progress(&self, py: Python<'_>) -> PyResult<Option<f64>> {
+        if provider::foreground_is_non_uia() {
+            return Ok(None);
+        }
         let automation = ComEnHilo(
             self.automation
                 .as_ref()
@@ -509,10 +410,10 @@ impl CSRACore {
         resultado.map_err(|error: String| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(error))
     }
 
-    fn get_focused_control_update(
-        &self,
-        py: Python<'_>,
-    ) -> PyResult<Option<(String, String)>> {
+    fn get_focused_control_update(&self, py: Python<'_>) -> PyResult<Option<(String, String)>> {
+        if provider::foreground_is_non_uia() {
+            return Ok(None);
+        }
         let automation = ComEnHilo(
             self.automation
                 .as_ref()
@@ -545,17 +446,116 @@ impl CSRACore {
                 .clone(),
         );
         let cursor = self.navigation_cursor.clone().map(ComEnHilo);
+        let screen_review_cursor = self
+            .screen_review_cursor
+            .and_then(|index| self.screen_review_items.get(index))
+            .map(|item| ComEnHilo(item.element.clone()));
         py.allow_threads(move || unsafe {
             let automation = automation.en_hilo();
-            let element = match cursor {
+            let element = match screen_review_cursor {
                 Some(cursor) => cursor.en_hilo(),
-                None => automation
-                    .GetFocusedElement()
-                    .map_err(|error| error.to_string())?,
+                None => match cursor {
+                    Some(cursor) => cursor.en_hilo(),
+                    None => automation
+                        .GetFocusedElement()
+                        .map_err(|error| error.to_string())?,
+                },
             };
             Ok::<_, String>(obtener_tipo_control(&element).to_string())
         })
         .map_err(|error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(error))
+    }
+
+    fn start_screen_review(&mut self, py: Python<'_>) -> PyResult<Option<String>> {
+        let automation = ComEnHilo(
+            self.automation
+                .as_ref()
+                .ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                        "UI Automation is not available",
+                    )
+                })?
+                .clone(),
+        );
+        let (items, cursor) = py
+            .allow_threads(move || {
+                let automation = automation.en_hilo();
+                let focused = unsafe {
+                    automation
+                        .GetFocusedElement()
+                        .map_err(|error| error.to_string())?
+                };
+                let root = unsafe {
+                    automation
+                        .GetRootElement()
+                        .map_err(|error| error.to_string())?
+                };
+                let walker = unsafe {
+                    automation
+                        .ControlViewWalker()
+                        .map_err(|error| error.to_string())?
+                };
+                let (items, cursor) =
+                    construir_revision_pantalla(&automation, &walker, &root, &focused)?;
+                Ok::<_, String>((ComEnHilo(items), cursor))
+            })
+            .map_err(|error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(error))?;
+        self.screen_review_items = items.en_hilo();
+        self.screen_review_cursor = cursor;
+        let Some(index) = cursor else {
+            return Ok(None);
+        };
+        let element = self
+            .screen_review_items
+            .get(index)
+            .map(|item| ComEnHilo(item.element.clone()));
+        let Some(element) = element else {
+            return Ok(None);
+        };
+        py.allow_threads(move || Ok::<_, String>(describir_elemento(&element.en_hilo())))
+            .map(Some)
+            .map_err(|error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(error))
+    }
+
+    fn stop_screen_review(&mut self) {
+        self.screen_review_items.clear();
+        self.screen_review_cursor = None;
+    }
+
+    fn navigate_screen_review(
+        &mut self,
+        py: Python<'_>,
+        direction: &str,
+    ) -> PyResult<Option<String>> {
+        let current = self.screen_review_cursor.ok_or_else(|| {
+            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>("Screen review is not active")
+        })?;
+        let next = match direction {
+            "next" if current + 1 < self.screen_review_items.len() => Some(current + 1),
+            "previous" if current > 0 => Some(current - 1),
+            "parent" => self.screen_review_items[current].parent,
+            "child" => self
+                .screen_review_items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.parent == Some(current))
+                .min_by_key(|(_, item)| (item.rect.top, item.rect.left, item.traversal_index))
+                .map(|(index, _)| index),
+            "next" | "previous" => None,
+            _ => {
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                    "Unsupported screen review direction",
+                ))
+            }
+        };
+        let Some(next) = next else {
+            return Ok(None);
+        };
+        self.screen_review_cursor = Some(next);
+        let element = ComEnHilo(self.screen_review_items[next].element.clone());
+        py.allow_threads(move || Ok::<_, String>(describir_elemento(&element.en_hilo())))
+            .map(Some)
+            .map_err(|error| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(error))
     }
 }
 
@@ -676,10 +676,18 @@ fn navegar_elemento(
 
 impl Drop for CSRACore {
     fn drop(&mut self) {
+        if let Some(monitor) = self.msaa_monitor.take() {
+            let result = Python::with_gil(|py| py.allow_threads(move || monitor.stop()));
+            if let Err(error) = result {
+                eprintln!("Could not stop MSAA event monitor when destroying CSRACore: {error}");
+            }
+        }
         let automation = self.automation.take();
         let navigation_anchor = self.navigation_anchor.take();
         let navigation_cursor = self.navigation_cursor.take();
         let navigation_web_root = self.navigation_web_root.take();
+        let screen_review_items = std::mem::take(&mut self.screen_review_items);
+        self.screen_review_cursor = None;
         if let Some(handler) = self.focus_handler.take() {
             if let Some(automation) = automation.as_ref() {
                 let resultado =
@@ -697,11 +705,122 @@ impl Drop for CSRACore {
         drop(navigation_anchor);
         drop(navigation_cursor);
         drop(navigation_web_root);
+        drop(screen_review_items);
         drop(automation);
         if self.com_initialized {
             Python::with_gil(|py| py.allow_threads(|| unsafe { CoUninitialize() }));
             self.com_initialized = false;
         }
+    }
+}
+
+fn construir_revision_pantalla(
+    automation: &IUIAutomation,
+    walker: &IUIAutomationTreeWalker,
+    root: &IUIAutomationElement,
+    focused: &IUIAutomationElement,
+) -> std::result::Result<(Vec<ScreenReviewItem>, Option<usize>), String> {
+    unsafe {
+        let mut stack = Vec::new();
+        if let Ok(first_child) = walker.GetFirstChildElement(root) {
+            stack.push((first_child, None, 1usize));
+        }
+        let mut items = Vec::new();
+        let mut focused_index = None;
+        let mut visited = 0usize;
+        let mut scheduled = stack.len();
+        while let Some((element, parent, depth)) = stack.pop() {
+            visited += 1;
+            if visited > MAX_SCREEN_REVIEW_VISITED {
+                return Err(format!(
+                    "Screen review exceeded {MAX_SCREEN_REVIEW_VISITED} UIA elements"
+                ));
+            }
+            if depth > MAX_SCREEN_REVIEW_DEPTH {
+                continue;
+            }
+            let visible = element
+                .CurrentIsOffscreen()
+                .map(|offscreen| !offscreen.as_bool())
+                .unwrap_or(false);
+            let rect = element.CurrentBoundingRectangle().ok();
+            let valid_rect =
+                rect.filter(|bounds| bounds.right > bounds.left && bounds.bottom > bounds.top);
+            let item_index = match (visible, valid_rect) {
+                (true, Some(rect))
+                    if !es_campo_protegido(&element) && items.len() < MAX_SCREEN_REVIEW_ITEMS =>
+                {
+                    let index = items.len();
+                    if automation
+                        .CompareElements(&element, focused)
+                        .map_err(|error| error.to_string())?
+                        .as_bool()
+                    {
+                        focused_index = Some(index);
+                    }
+                    items.push(ScreenReviewItem {
+                        element: element.clone(),
+                        parent,
+                        rect,
+                        traversal_index: visited,
+                    });
+                    Some(index)
+                }
+                _ => None,
+            };
+            let nearest_parent = item_index.or(parent);
+            let mut children = Vec::new();
+            if let Ok(first_child) = walker.GetFirstChildElement(&element) {
+                children.push(first_child.clone());
+                let mut sibling = first_child;
+                while scheduled + children.len() < MAX_SCREEN_REVIEW_VISITED {
+                    match walker.GetNextSiblingElement(&sibling) {
+                        Ok(next) => {
+                            sibling = next.clone();
+                            children.push(next);
+                        }
+                        Err(error) if error.code().is_ok() => break,
+                        Err(error) => return Err(error.to_string()),
+                    }
+                }
+            }
+            if scheduled + children.len() > MAX_SCREEN_REVIEW_VISITED {
+                return Err(format!(
+                    "Screen review exceeded {MAX_SCREEN_REVIEW_VISITED} queued UIA elements"
+                ));
+            }
+            scheduled += children.len();
+            for child in children.into_iter().rev() {
+                stack.push((child, nearest_parent, depth + 1));
+            }
+        }
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by_key(|index| {
+            let item = &items[*index];
+            (item.rect.top, item.rect.left, item.traversal_index)
+        });
+        let mut remapped_indices = vec![0usize; items.len()];
+        for (new_index, old_index) in order.iter().enumerate() {
+            remapped_indices[*old_index] = new_index;
+        }
+        let sorted_items = order
+            .iter()
+            .map(|old_index| {
+                let mut item = ScreenReviewItem {
+                    element: items[*old_index].element.clone(),
+                    parent: items[*old_index].parent,
+                    rect: items[*old_index].rect,
+                    traversal_index: items[*old_index].traversal_index,
+                };
+                item.parent = item.parent.map(|parent| remapped_indices[parent]);
+                item
+            })
+            .collect::<Vec<_>>();
+        let cursor = focused_index
+            .map(|index| remapped_indices[index])
+            .or_else(|| (!sorted_items.is_empty()).then_some(0));
+        drop(items);
+        Ok((sorted_items, cursor))
     }
 }
 
@@ -712,39 +831,12 @@ enum DireccionNavegacion {
     HermanoAnterior,
 }
 
-fn obtener_tipo_control(element: &IUIAutomationElement) -> &'static str {
-    let tipo = unsafe {
-        element
-            .CurrentControlType()
-            .map(|value| value.0)
-            .unwrap_or(0)
-    };
-    match tipo {
-        50000 => "button",
-        50002 => "checkbox",
-        50003 => "combobox",
-        50004 => "edit",
-        50005 => "link",
-        50006 => "image",
-        50007 => "listitem",
-        50008 => "list",
-        50009 => "menu",
-        50010 => "menubar",
-        50011 => "menuitem",
-        50012 => "progressbar",
-        50013 => "radiobutton",
-        50015 => "slider",
-        50018 => "tab",
-        50020 => "text",
-        50024 => "treeitem",
-        50038 => "separator",
-        _ => "element",
-    }
-}
-
 fn obtener_progreso(
     automation: ComEnHilo<IUIAutomation>,
 ) -> std::result::Result<Option<f64>, String> {
+    if provider::foreground_is_non_uia() {
+        return Ok(None);
+    }
     unsafe {
         let automation = automation.en_hilo();
         let enfocado = automation
@@ -1382,34 +1474,6 @@ fn navegar_busqueda_web(
     }
 }
 
-fn describir_elemento(element: &IUIAutomationElement) -> String {
-    if es_campo_protegido(element) {
-        return "protected field".to_string();
-    }
-
-    unsafe {
-        let nombre = element
-            .CurrentName()
-            .map(|value| value.to_string())
-            .unwrap_or_default();
-        let tipo = element
-            .CurrentLocalizedControlType()
-            .map(|value| value.to_string())
-            .unwrap_or_default();
-        let mut partes = Vec::new();
-        if !nombre.is_empty() {
-            partes.push(nombre.chars().take(256).collect::<String>());
-        }
-        if !tipo.is_empty() {
-            partes.push(tipo.chars().take(128).collect::<String>());
-        }
-        if partes.is_empty() {
-            partes.push("unnamed element".to_string());
-        }
-        partes.join(", ")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{buscar_etiqueta_anotacion_error, etiqueta_anotacion_error};
@@ -1431,5 +1495,21 @@ mod tests {
 fn csra_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CSRACore>()?;
     m.add_class::<upsampler::Upsampler>()?;
+    m.add_function(wrap_pyfunction!(mark_java_access_bridge_window, m)?)?;
+    m.add_function(wrap_pyfunction!(release_java_access_bridge_window, m)?)?;
     Ok(())
+}
+
+#[pyfunction]
+fn mark_java_access_bridge_window(hwnd: isize) -> bool {
+    provider::claim_java_window(hwnd_from_handle(hwnd))
+}
+
+#[pyfunction]
+fn release_java_access_bridge_window(hwnd: isize) {
+    provider::release_java_window(hwnd_from_handle(hwnd));
+}
+
+fn hwnd_from_handle(hwnd: isize) -> HWND {
+    HWND(hwnd as *mut std::ffi::c_void)
 }

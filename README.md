@@ -1,9 +1,11 @@
 # CSRA
 
 CSRA is an experimental screen reader prototype for Windows. It combines a
-Rust/PyO3 extension with UI Automation, a wxPython interface, and SAPI speech.
-It aims to improve accessibility support but does not yet offer full parity with
-mature Windows screen readers.
+Rust/PyO3 extension, UI Automation, MSAA event monitoring, and a wxPython
+interface. TGSpeechBox is the default speech engine; Windows SAPI 5 and an
+optional 32-bit SAPI 4 proxy are also available. When configured, Java Access
+Bridge adds focus announcements for Java controls. CSRA does not yet offer full
+parity with mature Windows screen readers.
 
 ## Building from source
 
@@ -19,6 +21,15 @@ building:
 ```powershell
 git submodule update --init --recursive
 ```
+
+CSRA includes [TGSpeechBox](https://github.com/tgeczy/TGSpeechBox) as a Git
+submodule at `TGSpeechBox/`, pinned to the revision recorded by this repository
+(currently `097739c5309e449d7efe04b6369690f58e71b93c`). This is the cloned
+upstream source tree, not a separately installed package. CSRA's Python
+integration and runtime files are under `python/csra/tgspeechbox/`; the wheel
+includes those files. The source archive built by the project also includes
+the upstream source tree and its license notices. Initialize the submodule
+before building so the required source and license files are present.
 
 The native extension is built for the active Python interpreter; any existing
 `csra_core.cp313-win_amd64.pyd` file in a development copy is not a dependency
@@ -115,6 +126,45 @@ combo boxes, and paragraphs/text respectively. Digits 1-6 find headings of that
 level (or list position when the corresponding option is enabled). **Shift +
 shortcut** searches backward. Escape exits web mode.
 
+**Caps Lock/Insert + R** starts screen review from the focused control. Left and
+Right move through visible UI Automation controls in top-to-bottom,
+left-to-right screen order; Up moves to the parent container and Down to its
+first visible child. The review is a bounded snapshot of the UIA Control View
+tree; press the shortcut again to stop it and start a fresh snapshot. It does
+not expose a pixel-level review cursor, OCR, IAccessible2-only content, or
+NVDA's full object model. Focus, value-change,
+and selection events are monitored through both UIA and a separate MSAA
+WinEvent listener. Each top-level window is assigned to the first provider
+that claims it; the other provider is suppressed for that window for five
+minutes. MSAA waits briefly for UIA to claim the window first. If UIA claims
+but cannot describe a focus event, a short handoff marker prevents MSAA from
+re-querying that same event; a later MSAA event can claim the window instead.
+MSAA calls `AccessibleObjectFromEvent` only after it owns the window. This
+conservative window-level choice avoids duplicate announcements, but a window
+mixing UIA-only and MSAA-only child controls may be handled by only one
+provider.
+Screen review and object navigation remain UIA-only and are explicitly reported
+as unsupported while a JAB-owned Java window is focused, rather than silently
+falling back to another provider. The Java Access Bridge
+reader can announce focused Java controls when the user's
+`.accessibility.properties` enables `com.sun.java.accessibility.AccessBridge`
+and the 64-bit `WindowsAccessBridge-64.dll` is discoverable in `%JAVA_HOME%\bin`,
+beside `java.exe`, or through `CSRA_JAB_DLL`. Configure the property in
+Settings > General, then restart Java applications. Java windows are assigned
+to JAB to prevent overlapping UIA/MSAA announcements; if the JAB DLL cannot be
+loaded, CSRA reports the failure and continues with the other providers.
+JAB currently supports focus announcements only: it does not provide Java
+screen review, object navigation, value-change monitoring, or full NVDA
+compatibility. IAccessible2 is not implemented. The native WinEvent
+integration test creates standard Windows controls and exercises focus,
+value-change, selection, password protection, and hook shutdown. It is ignored
+by default because it requires a Windows desktop; run it explicitly from the
+project root with:
+
+```powershell
+cargo test --lib win_event_monitor_dispatches_native_events_and_unhooks_on_stop -- --ignored --nocapture
+```
+
 In **Settings > Sounds** you can enable navigation, typing, and progress sounds
 and choose separate navigation and keyboard themes. The navigation default is
 the `default` pack from the NVDA navSounds add-on; keyboard feedback uses
@@ -177,6 +227,9 @@ Obfuscation is not encryption or a security boundary. See
   support and responsiveness vary by application.
 - The global keyboard hook may require appropriate permissions and may not work
   in secure desktops or some applications.
+- Java support requires an accessible Java runtime with the Java Access Bridge
+  enabled and a compatible 64-bit JAB DLL. CSRA currently announces focus only;
+  Java screen review, object navigation, and value changes are not supported.
 - UIA-protected fields never expose their text to speech. Privacy mode is on by
   default and only allows the configured beep.
 - SAPI 4 runs via a 32-bit Python JSON proxy process (optional). `CSRA_SAPI4_PYTHON`
