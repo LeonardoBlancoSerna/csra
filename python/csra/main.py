@@ -1,3 +1,4 @@
+import json
 import queue
 import sys
 import threading
@@ -14,11 +15,11 @@ if __package__ in (None, "") and "__file__" in globals():
 
 from csra import CSRACore
 from csra.addons import load_script_addons
+from csra.api.v1 import FocusEvent, ReaderAPIAdapter, ValueChangeEvent
 from csra.localization import _, detect_system_language, set_language
 from csra.gui import CSRATaskBarIcon, show_settings_dialog, show_csra_menu
-from csra.keyboard import CSRAKeyboardHook
+from csra.keyboard import CSRAKeyboardHook, normalize_gesture
 from csra.java_access_bridge_reader import JavaAccessBridgeReader
-from csra.pluginlang import MAX_ACTIONS_PER_EVENT, interpret
 from csra.security import protected_field_announcement
 from csra.sounds import (
     SoundPlayer,
@@ -48,11 +49,12 @@ class UIAWorker:
         "navigate_screen_review",
     }
 
-    def __init__(self, on_focus, on_result, on_progress, on_web_result=None):
+    def __init__(self, on_focus, on_result, on_progress, on_web_result=None, on_value_change=None):
         self.on_focus = on_focus
         self.on_result = on_result
         self.on_progress = on_progress
         self.on_web_result = on_web_result
+        self.on_value_change = on_value_change
         self._queue = queue.Queue(maxsize=32)
         self._ready = threading.Event()
         self._startup_error = None
@@ -154,12 +156,10 @@ class UIAWorker:
         self._last_control_update = update
         if update:
             value, role = update
-            self._dispatch_focus_event(
-                f"{role}: {value}",
-                False,
-                role,
-                False,
-            )
+            if self.on_value_change is not None:
+                wx.CallAfter(self.on_value_change, value, role)
+            else:
+                self._dispatch_focus_event(f"{role}: {value}", False, role, False)
 
     def _enqueue(self, method, args=(), callback=None, context=None):
         try:
@@ -319,10 +319,12 @@ class CSRAApp:
         self.sound_theme = default_sound_theme()
         self.keyboard_sound_theme = default_keyboard_sound_theme()
         self.addon_programs = []
+        self._script_gestures = {}
         self.list_numbers = False
         self._last_progress = None
         self._closing = False
         self._cleanup_started = False
+        self._last_focus_announcement = None
         self._startup_errors = []
         self._startup_deadline = 0.0
         self._startup_timer = None
@@ -333,6 +335,20 @@ class CSRAApp:
         self.focus_editable = bool(editable)
         self.focus_protected = bool(is_protected)
         self._last_progress = None
+        # UIA and MSAA can both describe the same focus transition. Suppress
+        # only an immediately repeated identical announcement; provider
+        # selection itself must not hide other controls in a hybrid window.
+        # Use a 100ms debounce window to avoid double-announcements while still
+        # allowing legitimate rapid focus changes. This is tracked per-instance
+        # since CSRA typically runs UIA/MSAA events on a single thread via wx.CallAfter.
+        signature = (str(description or "").strip(), bool(is_protected), str(role), bool(editable))
+        now = time.monotonic()
+        previous = self._last_focus_announcement
+        if previous and previous[0] == signature and now - previous[1] <= 0.10:
+            # Optionally log suppressed announcements for debugging:
+            # print(f"Suppressed duplicate focus announcement: {signature}")
+            return
+        self._last_focus_announcement = (signature, now)
         if self.navigation_sounds and self.sounds and not is_protected:
             self.sounds.play_element(role)
         if is_protected:
@@ -344,35 +360,227 @@ class CSRAApp:
         elif description:
             wx.CallAfter(self._speak, description)
         if self.addon_programs and not is_protected:
-            wx.CallAfter(self._run_addon_focus_rules, role, bool(editable))
+            wx.CallAfter(
+                self._run_addon_focus_rules,
+                role,
+                bool(editable),
+                str(description or ""),
+            )
 
-    def _run_addon_focus_rules(self, role, editable):
+    def _run_addon_focus_rules(self, role, editable, description=""):
         if self._closing:
             return
-        event = {"role": str(role)[:64], "editable": bool(editable), "protected": False}
-        actions_executed = 0
+        event = FocusEvent(
+            role=str(role)[:64],
+            editable=bool(editable),
+            protected=False,
+            description=str(description),
+        ).to_mapping()
+        self._dispatch_script_event("focus", event)
+
+    def on_accessible_value_change(self, value, role):
+        if self._closing:
+            return
+        value = str(value)
+        role = str(role)[:64]
+        if self.navigation_sounds and self.sounds:
+            self.sounds.play_element(role)
+        self._speak(f"{role}: {value}")
+        event = ValueChangeEvent(role=role, value=value).to_mapping()
+        wx.CallAfter(self._dispatch_script_event, "value_change", event)
+
+    def _dispatch_script_event(self, event_name, event):
+        if self._closing or event.get("protected", False):
+            return
+        event_permissions = {
+            "focus": "focus.observe",
+            "value_change": "accessibility.value.observe",
+        }
+        required_permission = event_permissions.get(event_name)
         for addon in self.addon_programs:
             try:
-                actions = interpret(addon["program"], event)
-                for action in actions:
-                    if actions_executed >= MAX_ACTIONS_PER_EVENT:
-                        return
-                    operation = action["operation"]
-                    permissions = addon.get("permissions", ())
-                    if operation == "say" and "speech.speak" in permissions:
-                        self._speak(action["text"], interrupt=False)
-                    elif (
-                        operation == "sound"
-                        and "sound.play" in permissions
-                        and self.navigation_sounds
-                        and self.sounds
-                    ):
-                        self.sounds.play_element(action["role"])
-                    elif operation == "beep" and "sound.beep" in permissions:
-                        self._beep()
-                    actions_executed += 1
+                if addon.get("disabled"):
+                    continue
+                if required_permission not in addon.get("permissions", ()):
+                    continue
+                runtime = addon.get("runtime")
+                if runtime is None:
+                    raise RuntimeError("CSRA Script runtime was not initialized")
+                permissions = addon.get("permissions", ())
+                reader_api = self._reader_api_for_addon(addon)
+                runtime.dispatch(event_name, event, {"reader": reader_api})
             except Exception as error:
                 print(f"Error running CSRA add-on {addon['id']}: {error}")
+
+    def _reader_api_for_addon(self, addon):
+        return ReaderAPIAdapter(
+            addon.get("permissions", ()),
+            speak=lambda text: self._speak(text, interrupt=False),
+            stop_speech=self._silence,
+            play_sound=lambda sound_role: (
+                self.sounds.play_element(sound_role)
+                if self.navigation_sounds and self.sounds
+                else None
+            ),
+            beep=self._beep,
+            get_setting=self._get_reader_setting,
+            set_setting=self._set_reader_setting,
+            bind_gesture=lambda gesture, command_id: self._bind_script_gesture(
+                addon, gesture, command_id
+            ),
+        )
+
+    def _bind_script_gesture(self, addon, gesture, command_id):
+        if "keyboard.bind" not in addon.get("permissions", ()):
+            raise PermissionError("Gesture registration requires keyboard.bind")
+        if not isinstance(command_id, str) or not command_id.strip():
+            raise ValueError("Command ID must be a non-empty string")
+        command_id = command_id.strip()
+        if len(command_id) > 128 or any(char.isspace() for char in command_id):
+            raise ValueError("Command ID must be at most 128 characters without spaces")
+        if "command" not in addon["runtime"].program.get("handlers", {}):
+            raise ValueError("Add-on must declare an on command(event) handler")
+        canonical, _modifiers, _key = normalize_gesture(gesture)
+        existing = self._script_gestures.get(canonical)
+        assignment = (addon["id"], command_id)
+        if existing is not None and existing != assignment:
+            raise ValueError(f"Gesture {canonical!r} is already assigned")
+        if self.hook:
+            canonical = self.hook.register_gesture(canonical, *assignment)
+        self._script_gestures[canonical] = assignment
+        return canonical
+
+    def _remove_script_gestures(self, addon_id):
+        for gesture, assignment in tuple(self._script_gestures.items()):
+            if assignment[0] == addon_id:
+                self._script_gestures.pop(gesture, None)
+                if self.hook:
+                    self.hook.unregister_gesture(gesture)
+
+    def _dispatch_script_command(self, addon_id, command_id, gesture):
+        if self._closing:
+            return
+        addon = next(
+            (item for item in self.addon_programs if item["id"] == addon_id),
+            None,
+        )
+        if addon is None or "keyboard.bind" not in addon.get("permissions", ()):
+            return
+        if addon.get("disabled"):
+            return
+        try:
+            addon["runtime"].dispatch(
+                "command",
+                {"command": command_id, "gesture": gesture},
+                {"reader": self._reader_api_for_addon(addon)},
+            )
+        except Exception as error:
+            print(f"Error running command in CSRA add-on {addon_id}: {error}")
+
+    def _on_script_gesture(self, addon_id, command_id, gesture):
+        if not self._closing:
+            wx.CallAfter(
+                self._dispatch_script_command,
+                addon_id,
+                command_id,
+                gesture,
+            )
+
+    def _get_reader_setting(self, setting_id):
+        """Read a JSON-compatible value by its stable dotted config ID."""
+        if not isinstance(setting_id, str) or not setting_id or setting_id.startswith("."):
+            raise ValueError("Setting ID must be a non-empty dotted path")
+        value = self.tts.config
+        for part in setting_id.split("."):
+            if not part or not isinstance(value, dict) or part not in value:
+                raise LookupError(f"Unknown reader setting {setting_id!r}")
+            value = value[part]
+        return json.loads(json.dumps(value, ensure_ascii=False))
+
+    def _set_reader_setting(self, setting_id, value):
+        """Persist a setting and apply reader-facing values immediately."""
+        if not isinstance(setting_id, str) or not setting_id or setting_id.startswith("."):
+            raise ValueError("Setting ID must be a non-empty dotted path")
+        parts = setting_id.split(".")
+        if any(not part for part in parts):
+            raise ValueError("Setting ID contains an empty path component")
+        try:
+            value = json.loads(json.dumps(value, ensure_ascii=False))
+        except (TypeError, ValueError) as error:
+            raise ValueError("Reader setting values must be JSON-compatible") from error
+        parent = self.tts.config
+        for part in parts[:-1]:
+            if not isinstance(parent, dict) or part not in parent or not isinstance(parent[part], dict):
+                raise LookupError(f"Unknown reader setting {setting_id!r}")
+            parent = parent[part]
+        if not isinstance(parent, dict) or parts[-1] not in parent:
+            raise LookupError(f"Unknown reader setting {setting_id!r}")
+        previous = parent[parts[-1]]
+        if isinstance(previous, bool):
+            valid_type = isinstance(value, bool)
+        elif isinstance(previous, int):
+            valid_type = isinstance(value, int) and not isinstance(value, bool)
+        elif isinstance(previous, float):
+            valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+        else:
+            valid_type = isinstance(value, type(previous))
+        if not valid_type:
+            raise ValueError(f"Value type does not match reader setting {setting_id!r}")
+        parent[parts[-1]] = value
+        try:
+            self._apply_reader_setting(parts, value)
+            self.tts.save_config(raise_errors=True)
+        except Exception:
+            parent[parts[-1]] = previous
+            try:
+                self._apply_reader_setting(parts, previous)
+                self.tts.save_config(raise_errors=True)
+            except Exception as rollback_error:
+                print(f"Could not restore reader setting {setting_id!r}: {rollback_error}")
+            raise
+
+    def _apply_reader_setting(self, parts, value):
+        if len(parts) != 2:
+            return
+        section, key = parts
+        general_fields = {
+            "password_beep_mode": "password_beep_mode",
+            "privacy_mode": "privacy_mode",
+            "navigation_sounds": "navigation_sounds",
+            "typing_sounds": "typing_sounds",
+            "typing_sounds_only_in_edit_fields": "typing_sounds_only_in_edit_fields",
+            "progress_sounds": "progress_sounds",
+            "list_numbers": "list_numbers",
+        }
+        if section == "general":
+            attribute = general_fields.get(key)
+            if attribute:
+                setattr(self, attribute, value)
+            elif key == "language":
+                set_language(value)
+            elif key in {"sound_theme", "keyboard_sound_theme"}:
+                if key == "sound_theme":
+                    self.sound_theme = value
+                else:
+                    self.keyboard_sound_theme = value
+                if self.sounds:
+                    self.sounds = SoundPlayer(self.sound_theme, self.keyboard_sound_theme)
+            elif key == "upsampler_enabled" and self.tts:
+                self.tts.set_upsampler(value)
+            return
+        if section in {"tgspeechbox", "sapi4", "sapi5", self.tts.current_synthesizer}:
+            engine = self.tts.current_engine if section == self.tts.current_synthesizer else None
+            if engine is None:
+                return
+            setters = {
+                "rate": "set_rate", "velocidad": "set_rate",
+                "pitch": "set_pitch", "tono": "set_pitch",
+                "volume": "set_volume", "volumen": "set_volume",
+                "voice_index": "select_voice",
+            }
+            method = getattr(engine, setters.get(key, ""), None)
+            if method:
+                method(value)
 
     def _beep(self):
         if not self._closing:
@@ -645,12 +853,24 @@ class CSRAApp:
                 self.sound_theme, self.keyboard_sound_theme
             )
             self.addon_programs = load_script_addons()
+            for addon in self.addon_programs:
+                try:
+                    addon["runtime"].initialize(
+                        {"reader": self._reader_api_for_addon(addon)}
+                    )
+                except Exception as error:
+                    addon["disabled"] = True
+                    self._remove_script_gestures(addon["id"])
+                    message = f"Could not initialize CSRA add-on {addon['id']}: {error}"
+                    self._startup_errors.append(message)
+                    print(message)
 
             self.core = UIAWorker(
                 self.on_focus_event,
                 self._on_navigate,
                 lambda percentage: wx.CallAfter(self._on_progress, percentage),
                 self._on_web_result,
+                self.on_accessible_value_change,
             )
             core_available = False
             try:
@@ -676,7 +896,10 @@ class CSRAApp:
                     is_web_mode_active=lambda: self.web_mode,
                     is_editing_active=lambda: self.focus_editable,
                     on_typing=lambda typing_type: wx.CallAfter(self._on_typing, typing_type),
+                    on_gesture=self._on_script_gesture,
                 )
+                for gesture, (addon_id, command_id) in self._script_gestures.items():
+                    self.hook.register_gesture(gesture, addon_id, command_id)
                 try:
                     self.hook.start()
                 except Exception as error:
@@ -719,6 +942,18 @@ class CSRAApp:
         if self._cleanup_started:
             return
         self._cleanup_started = True
+        for addon in self.addon_programs:
+            if addon.get("disabled"):
+                continue
+            try:
+                addon["runtime"].dispatch(
+                    "shutdown",
+                    {"reason": "reader_exit"},
+                    {"reader": self._reader_api_for_addon(addon)},
+                )
+            except Exception as error:
+                print(f"Error shutting down CSRA add-on {addon['id']}: {error}")
+            self._remove_script_gestures(addon["id"])
         self._closing = True
         if self.tts:
             try:

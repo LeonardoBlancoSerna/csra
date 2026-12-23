@@ -17,6 +17,12 @@ from csra.sounds import default_keyboard_sound_theme, default_sound_theme
 from csra.csra_core import Upsampler
 from csra.tgspeechbox import TGSpeechBoxEngine
 from csra.tgspeechbox.engine import AJUSTES_TGSB_PREDETERMINADOS
+from csra.api.v1 import (
+    LegacySpeechDriverAdapter,
+    SpeechDriverInfo,
+    validate_speech_driver,
+)
+from csra.speech_drivers import SpeechDriverRegistry
 
 CONFIG_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "CSRA")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
@@ -81,8 +87,8 @@ def _sapi5_error_message(error: Exception) -> str:
     if hresult is not None and hresult & 0xFFFFFFFF == 0x80040154:
         arquitectura = struct.calcsize("P") * 8
         return (
-            f"SAPI 5 no estÃ¡ registrado para el proceso de {arquitectura} bits de CSRA. "
-            "Instala una voz o el componente SAPI 5 de la misma arquitectura y vuelve "
+            f"SAPI 5 is not registered for CSRA's {arquitectura}-bit process. "
+            "Install a SAPI 5 voice or component matching this architecture and "
             "a probar. No se puede usar directamente una voz registrada solo para "
             "32 bits desde CSRA de 64 bits."
         )
@@ -609,7 +615,7 @@ class SAPI4Engine(BaseTTS):
                     raise RuntimeError("El worker SAPI 4 cerrÃ³ el canal de respuesta")
                 respuesta = json.loads(linea)
                 if respuesta.get("status") != "ok":
-                    print("Error en el proxy SAPI 4:", respuesta.get("message", "respuesta no vÃ¡lida"))
+                    print("Error in SAPI 4 proxy:", respuesta.get("message", "invalid response"))
                 if respuesta.get("audio_path"):
                     self._reproducir_audio_sapi4(respuesta, comando)
                 if callback:
@@ -673,8 +679,8 @@ class SAPI4Engine(BaseTTS):
                 )
             except Exception as error:
                 print(
-                    "No se pudo aplicar Upsampler al audio SAPI 4; "
-                    f"se reproducirÃ¡ sin procesar: {error}"
+                    "Could not apply Upsampler to SAPI 4 audio; "
+                    f"it will be played unprocessed: {error}"
                 )
 
         generacion = respuesta.get(
@@ -733,17 +739,17 @@ class SAPI4Engine(BaseTTS):
         if self._cerrando:
             return
         if self._error:
-            raise RuntimeError(f"El proxy SAPI 4 no estÃ¡ disponible: {self._error}")
+            raise RuntimeError(f"SAPI 4 proxy is not available: {self._error}")
         if not self._hilo.is_alive():
-            raise RuntimeError("El proceso proxy SAPI 4 no estÃ¡ activo")
+            raise RuntimeError("SAPI 4 proxy process is not active")
         try:
             self._comandos.put_nowait((cmd_dict, callback))
         except queue.Full as error:
-            raise RuntimeError("La cola del proxy SAPI 4 estÃ¡ llena") from error
+            raise RuntimeError("SAPI 4 proxy queue is full") from error
 
     def _recibir_voces(self, respuesta):
         if respuesta.get("status") != "ok":
-            self._error_voces = respuesta.get("message", "No se pudo enumerar las voces SAPI 4")
+            self._error_voces = respuesta.get("message", "Could not enumerate SAPI 4 voices")
             return
         voces = [
             {"indice": voz["index"], "id": voz["index"], "nombre": voz["name"]}
@@ -856,6 +862,87 @@ class SAPI4Engine(BaseTTS):
                 print("No se pudo detener el proceso proxy SAPI 4:", error)
 
 
+class PublicSpeechDriverEngine(BaseTTS):
+    """Adapt a public speech driver to the reader's legacy engine interface."""
+
+    def __init__(self, driver):
+        self.speech_driver = validate_speech_driver(driver)
+        self._voices = ()
+
+    def speak(self, text: str, interrupt: bool = True):
+        self.speech_driver.speak(text, interrupt=interrupt)
+
+    def stop(self):
+        self.speech_driver.stop()
+
+    def get_voices(self) -> List[Dict[str, Any]]:
+        if "voices.list" not in self.speech_driver.info.capabilities:
+            return []
+        self._voices = tuple(self.speech_driver.list_voices())
+        return [
+            {
+                **dict(voice.metadata or {}),
+                "id": voice.id,
+                "indice": voice.id,
+                "index": index,
+                "name": voice.name,
+                "nombre": voice.name,
+                "language": voice.language,
+                "idioma": voice.language,
+            }
+            for index, voice in enumerate(self._voices)
+        ]
+
+    def select_voice(self, id_or_index: Any):
+        if "voices.select" not in self.speech_driver.info.capabilities:
+            return
+        if isinstance(id_or_index, int) and not isinstance(id_or_index, bool):
+            voices = self._voices or tuple(self.speech_driver.list_voices())
+            if id_or_index < 0:
+                raise ValueError(f"Voice index {id_or_index} is out of range")
+            try:
+                id_or_index = voices[id_or_index].id
+            except IndexError as error:
+                raise ValueError(f"Voice index {id_or_index} is out of range") from error
+        self.speech_driver.select_voice(str(id_or_index))
+
+    def _set_setting(self, setting_id: str, value: Any):
+        if "settings.write" not in self.speech_driver.info.capabilities:
+            return
+        setting_ids = {setting.id for setting in getattr(self.speech_driver, "setting_info", ())}
+        if not setting_ids and "settings.read" in self.speech_driver.info.capabilities:
+            setting_ids = set(self.speech_driver.get_settings())
+        if setting_id in setting_ids:
+            self.speech_driver.set_setting(setting_id, value)
+
+    def set_rate(self, value_pct: int):
+        self._set_setting("rate", value_pct)
+
+    def set_pitch(self, value_pct: int):
+        self._set_setting("pitch", value_pct)
+
+    def set_volume(self, value_pct: int):
+        self._set_setting("volume", value_pct)
+
+    def get_parameters(self) -> Dict[str, Any]:
+        if "settings.read" not in self.speech_driver.info.capabilities:
+            return {}
+        return dict(self.speech_driver.get_settings())
+
+    def set_settings(self, settings: Dict[str, Any]):
+        if "settings.write" not in self.speech_driver.info.capabilities:
+            return
+        setting_ids = {setting.id for setting in getattr(self.speech_driver, "setting_info", ())}
+        if not setting_ids and "settings.read" in self.speech_driver.info.capabilities:
+            setting_ids = set(self.speech_driver.get_settings())
+        for setting_id, value in settings.items():
+            if setting_id in setting_ids:
+                self.speech_driver.set_setting(setting_id, value)
+
+    def close(self):
+        self.speech_driver.close()
+
+
 class TTSManager:
     """Gestiona el motor activo, configuraciÃ³n y conmutaciÃ³n entre TGSpeechBox, SAPI 5 y SAPI 4."""
     def __init__(self):
@@ -864,19 +951,73 @@ class TTSManager:
         self.sapi4_engine: Optional[SAPI4Engine] = None
         self.current_synthesizer = "tgspeechbox"
         self.current_engine: Optional[BaseTTS] = None
+        self._public_speech_driver_token = None
+        self._public_speech_driver = None
         self._engine_lock = threading.RLock()
+        self.speech_driver_registry = SpeechDriverRegistry()
+        self._external_engines: dict[str, PublicSpeechDriverEngine] = {}
         self._config_needs_save = False
         self.startup_errors = []
 
         self.config = self.load_config()
         self._initialize_engines()
 
+    @property
+    def speech_driver(self):
+        """Return the active engine through the versioned public driver API.
+
+        The returned adapter is tied to the current engine instance. Callers
+        should request it again after switching synthesizers.
+        """
+        engine = getattr(self, "current_engine", None)
+        if engine is None:
+            return None
+        public_driver = getattr(engine, "speech_driver", None)
+        if public_driver is not None:
+            return public_driver
+        synthesizer = getattr(self, "current_synthesizer", "unknown")
+        token = (synthesizer, id(engine))
+        if getattr(self, "_public_speech_driver_token", None) != token:
+            names = {
+                "tgspeechbox": "TGSpeechBox",
+                "sapi5": "SAPI 5",
+                "sapi4": "SAPI 4",
+            }
+            architecture = "x86" if synthesizer == "sapi4" else "native"
+            capabilities = set()
+            if callable(getattr(engine, "speak", None)):
+                capabilities.add("speech.speak")
+            if callable(getattr(engine, "stop", None)):
+                capabilities.add("speech.stop")
+            if callable(getattr(engine, "get_voices", None)):
+                capabilities.add("voices.list")
+            if callable(getattr(engine, "select_voice", None)):
+                capabilities.add("voices.select")
+            if callable(getattr(engine, "get_parameters", None)):
+                capabilities.add("settings.read")
+            if any(
+                callable(getattr(engine, method, None))
+                for method in ("set_rate", "set_pitch", "set_volume", "set_settings")
+            ):
+                capabilities.add("settings.write")
+            info = SpeechDriverInfo(
+                id=f"org.csra.synth.{synthesizer}",
+                name=names.get(synthesizer, synthesizer),
+                architecture=architecture,
+                capabilities=frozenset(capabilities),
+            )
+            self._public_speech_driver = validate_speech_driver(
+                LegacySpeechDriverAdapter(engine, info)
+            )
+            self._public_speech_driver_token = token
+        return self._public_speech_driver
+
     def load_config(self) -> Dict[str, Any]:
         config_defecto = {
             "config_version": 2,
             "synthesizer": "tgspeechbox",
             "tgspeechbox": {
-                "voice_index": 1,
+                "voice_index": "auto",
                 "rate": 50,
                 "pitch": 50,
                 "volume": 100,
@@ -905,7 +1046,7 @@ class TTSManager:
                 "keyboard_sound_theme": default_keyboard_sound_theme(),
                 "list_numbers": False,
                 "upsampler_enabled": False,
-                "language": "en",
+                "language": "auto",
             },
         }
         if os.path.exists(CONFIG_PATH):
@@ -936,7 +1077,7 @@ class TTSManager:
                 print("Error cargando configuraciÃ³n de voz:", e)
         return config_defecto
 
-    def save_config(self):
+    def save_config(self, *, raise_errors=False):
         temporal = None
         try:
             os.makedirs(CONFIG_DIR, exist_ok=True)
@@ -958,6 +1099,8 @@ class TTSManager:
                     os.remove(temporal)
                 except OSError as error:
                     print("Error limpiando el archivo temporal de configuraciÃ³n:", error)
+            if raise_errors:
+                raise
 
     def _initialize_engines(self):
         # 1. Intentar iniciar TGSpeechBox (motor predeterminado nativo)
@@ -999,7 +1142,7 @@ class TTSManager:
                 self.current_engine = self._ensure_sapi4()
                 self.current_synthesizer = "sapi4"
             except Exception as error:
-                print("Fallback a TGSpeechBox/SAPI 5: no se pudo iniciar el proxy SAPI 4:", error)
+                print("Falling back to TGSpeechBox/SAPI 5: could not start SAPI 4 proxy:", error)
                 if self.tgsb_engine:
                     self.config["sintetizador"] = "tgspeechbox"
                     self.current_engine = self.tgsb_engine
@@ -1012,6 +1155,20 @@ class TTSManager:
             self.config["sintetizador"] = "sapi5"
             self.current_engine = self.sapi5_engine
             self.current_synthesizer = "sapi5"
+        elif synth_deseado not in {"tgspeechbox", "sapi4", "sapi5"}:
+            try:
+                self.current_engine = self._ensure_external_driver(synth_deseado)
+                self.current_synthesizer = synth_deseado
+            except Exception as error:
+                self.startup_errors.append(
+                    f"Could not start speech driver {synth_deseado}: {error}"
+                )
+                if self.tgsb_engine:
+                    self.current_engine = self.tgsb_engine
+                    self.current_synthesizer = "tgspeechbox"
+                else:
+                    self.current_engine = self.sapi5_engine
+                    self.current_synthesizer = "sapi5"
         else:
             if self.tgsb_engine:
                 self.config["sintetizador"] = "tgspeechbox"
@@ -1031,7 +1188,7 @@ class TTSManager:
         if getattr(self, "tgsb_engine", None) is None:
             self.tgsb_engine = TGSpeechBoxEngine()
             ctgsb = self.config.get("tgspeechbox", {})
-            self.tgsb_engine.select_voice(ctgsb.get("voice_index", 1))
+            self.tgsb_engine.select_voice(ctgsb.get("voice_index", "auto"))
             self.tgsb_engine.set_rate(ctgsb.get("rate", ctgsb.get("velocidad", 50)))
             self.tgsb_engine.set_pitch(ctgsb.get("pitch", ctgsb.get("tono", 50)))
             self.tgsb_engine.set_volume(ctgsb.get("volume", ctgsb.get("volumen", 100)))
@@ -1054,6 +1211,31 @@ class TTSManager:
             )
         return self.sapi4_engine
 
+    def available_speech_drivers(self):
+        """Return installed external drivers without importing their code."""
+        return self.speech_driver_registry.available()
+
+    def get_speech_driver(self, driver_id: str):
+        """Load and return a validated external driver by its manifest ID."""
+        return self._ensure_external_driver(driver_id).speech_driver
+
+    def _ensure_external_driver(self, driver_id: str) -> PublicSpeechDriverEngine:
+        engine = self._external_engines.get(driver_id)
+        if engine is None:
+            driver = self.speech_driver_registry.load(driver_id)
+            engine = PublicSpeechDriverEngine(driver)
+            try:
+                settings = self.config.get(driver_id, {})
+                if isinstance(settings, dict):
+                    engine.set_settings(settings)
+                    if "voice_index" in settings:
+                        engine.select_voice(settings["voice_index"])
+            except Exception:
+                self.speech_driver_registry.unload(driver_id)
+                raise
+            self._external_engines[driver_id] = engine
+        return engine
+
     def switch_synthesizer(self, nombre: str):
         nombre = nombre.lower()
         with self._engine_lock:
@@ -1064,11 +1246,16 @@ class TTSManager:
             elif nombre == "sapi4":
                 self.current_engine = self._ensure_sapi4()
                 self.current_synthesizer = "sapi4"
-            else:
+            elif nombre == "sapi5":
                 if getattr(self, "sapi5_engine", None) is None:
                     self.sapi5_engine = MotorVozSAPI5()
                 self.current_engine = self.sapi5_engine
                 self.current_synthesizer = "sapi5"
+            elif nombre in {package.info.id for package in self.speech_driver_registry.discover()}:
+                self.current_engine = self._ensure_external_driver(nombre)
+                self.current_synthesizer = nombre
+            else:
+                raise LookupError(f"Unknown speech synthesizer {nombre!r}")
 
             self.config["sintetizador"] = self.current_synthesizer
             self.config["synthesizer"] = self.current_synthesizer
@@ -1117,6 +1304,8 @@ class TTSManager:
             getattr(self, "tgsb_engine", None),
             getattr(self, "sapi5_engine", None),
             getattr(self, "sapi4_engine", None),
+            getattr(self, "current_engine", None),
+            *getattr(self, "_external_engines", {}).values(),
         ):
             if engine is None or id(engine) in stopped:
                 continue
@@ -1140,6 +1329,8 @@ class TTSManager:
             return self._ensure_tgsb().get_voices()
         if tipo == "sapi4":
             return self._ensure_sapi4().get_voices()
+        if tipo not in {"sapi5"}:
+            return self._ensure_external_driver(tipo).get_voices()
         if getattr(self, "sapi5_engine", None) is None:
             self.sapi5_engine = SAPI5Engine()
         return self.sapi5_engine.get_voices()
@@ -1147,6 +1338,7 @@ class TTSManager:
     def apply_settings(
         self, sintetizador: str, voice_index: int, velocidad: int,
         tono: int, volumen: int, tgspeechbox_settings=None,
+        driver_settings=None,
     ):
         self.switch_synthesizer(sintetizador)
         if self.current_engine:
@@ -1173,6 +1365,13 @@ class TTSManager:
                 **(tgspeechbox_settings or {}),
             }
             self.current_engine.set_settings(settings)
+        elif self.current_synthesizer not in {"sapi4", "sapi5"}:
+            settings = {
+                **self.config.get(self.current_synthesizer, {}),
+                **settings,
+                **(driver_settings or {}),
+            }
+            self.current_engine.set_settings(settings)
         self.config[self.current_synthesizer] = settings
         self.save_config()
 
@@ -1180,6 +1379,8 @@ class TTSManager:
         self.close_tgsb()
         self.close_sapi5()
         self.close_sapi4()
+        self.speech_driver_registry.close()
+        self._external_engines.clear()
 
     def close_tgsb(self):
         motor = getattr(self, "tgsb_engine", None)

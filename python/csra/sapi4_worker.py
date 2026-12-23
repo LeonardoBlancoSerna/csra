@@ -9,8 +9,8 @@ import wave
 from ctypes import POINTER, Structure, c_int, c_ulong, c_ulonglong, c_void_p
 from ctypes.wintypes import BOOL, DWORD, FILETIME, WORD
 
-# Las devoluciones de llamada SAPI 4 llegan desde hilos del motor; MTA evita
-# depender de un bucle de mensajes STA bloqueado durante la síntesis.
+# SAPI 4 callbacks arrive from engine threads; MTA avoids
+# depending on an STA message loop blocked during synthesis.
 sys.coinit_flags = 0
 
 import comtypes
@@ -258,9 +258,9 @@ class SAPI4Audio(COMObject):
     def captured_audio(self):
         with self._lock:
             if self._format is None:
-                raise RuntimeError("El motor SAPI 4 no estableció el formato de audio")
+                raise RuntimeError("SAPI 4 engine did not set the audio format")
             if not self._data:
-                raise RuntimeError("El motor SAPI 4 no entregó datos de audio")
+                raise RuntimeError("SAPI 4 engine did not provide audio data")
             return self._format, bytes(self._data)
 
     def IAudio_Flush(self):
@@ -276,7 +276,7 @@ class SAPI4Audio(COMObject):
         if notify and notify_iid != IID_AUDIO_DEST_NOTIFY:
             raise COMError(
                 -2147220711,
-                "Interfaz de notificación SAPI 4 no válida",
+                "Invalid SAPI 4 notification interface",
                 (None, None, None, 0, None),
             )
         return None
@@ -310,7 +310,7 @@ class SAPI4Audio(COMObject):
         if audio_format is None:
             raise COMError(
                 SAPI4_NEED_WAVE_FORMAT,
-                "Formato de audio aún no establecido",
+                "Audio format not established yet",
                 (None, None, None, 0, None),
             )
         ole32 = ctypes.windll.ole32
@@ -318,7 +318,7 @@ class SAPI4Audio(COMObject):
         ole32.CoTaskMemAlloc.restype = c_void_p
         allocation = ole32.CoTaskMemAlloc(len(audio_format))
         if not allocation:
-            raise MemoryError("No se pudo asignar memoria para el formato SAPI 4")
+            raise MemoryError("Could not allocate memory for SAPI 4 format")
         ctypes.memmove(allocation, audio_format, len(audio_format))
         return SDATA(allocation, len(audio_format))
 
@@ -326,7 +326,7 @@ class SAPI4Audio(COMObject):
         if not format_data.pData or format_data.dwSize < 18:
             raise COMError(
                 -2147024809,
-                "Formato WAVEFORMATEX incompleto",
+                "Incomplete WAVEFORMATEX format",
                 (None, None, None, 0, None),
             )
         audio_format = ctypes.string_at(format_data.pData, 18)
@@ -343,14 +343,14 @@ class SAPI4Audio(COMObject):
         ):
             raise COMError(
                 SAPI4_WAVE_FORMAT_NOT_SUPPORTED,
-                "CSRA solo admite PCM entero mono/estéreo de 8, 16, 24 o 32 bits en SAPI 4",
+                "CSRA only supports mono/stereo integer PCM (8, 16, 24, or 32-bit) in SAPI 4",
                 (None, None, None, 0, None),
             )
         with self._lock:
             if self._format is not None and self._format != audio_format:
                 raise COMError(
                     -2147220707,
-                    "El motor intentó cambiar el formato durante una locución SAPI 4",
+                    "The engine tried to change format during a SAPI 4 utterance",
                     (None, None, None, 0, None),
                 )
             self._format = audio_format
@@ -366,14 +366,14 @@ class SAPI4Audio(COMObject):
         if size < 0 or (size and not data):
             raise COMError(
                 -2147024809,
-                "Bloque de audio SAPI 4 no válido",
+                "Invalid SAPI 4 audio block",
                 (None, None, None, 0, None),
             )
         with self._lock:
             if size > MAX_AUDIO_BYTES - len(self._data):
                 raise COMError(
                     SAPI4_NOT_ENOUGH_DATA,
-                    "La locución SAPI 4 excede el límite de captura de audio",
+                    "SAPI 4 utterance exceeds audio capture limit",
                     (None, None, None, 0, None),
                 )
             if size:
@@ -439,7 +439,7 @@ class SAPI4Engine:
         )
         self.modes = _read_modes(self.enumerator)
         if not self.modes:
-            raise RuntimeError("No hay motores de voz SAPI 4 disponibles")
+            raise RuntimeError("No SAPI 4 voice engines available")
         self.central = None
         self.attributes = None
         self.audio = None
@@ -483,7 +483,7 @@ class SAPI4Engine:
     def select_voice(self, index):
         index = int(index)
         if not 1 <= index <= len(self.modes):
-            raise ValueError(f"Índice de voz SAPI 4 fuera de rango: {index}")
+            raise ValueError(f"SAPI 4 voice index out of range: {index}")
         self.reset()
         self.attributes = None
         self.central = None
@@ -514,7 +514,7 @@ class SAPI4Engine:
         if interrupt:
             self.reset()
         if self.audio is None or self.central is None:
-            raise RuntimeError("No hay una voz SAPI 4 seleccionada")
+            raise RuntimeError("No SAPI 4 voice selected")
 
         self.audio.clear()
         self.notify.reset()
@@ -536,14 +536,14 @@ class SAPI4Engine:
         )
         if not self.notify.done.wait(120):
             self.reset()
-            raise TimeoutError("SAPI 4 no terminó la síntesis en 120 segundos")
+            raise TimeoutError("SAPI 4 did not finish synthesis within 120 seconds")
 
         audio_format, pcm = self.audio.captured_audio()
         _, channels, sample_rate, _, _, bits = struct.unpack_from(
             "<HHIIHH", audio_format
         )
         if len(pcm) % (channels * bits // 8):
-            raise RuntimeError("El bloque PCM recibido de SAPI 4 está incompleto")
+            raise RuntimeError("PCM block received from SAPI 4 is incomplete")
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as output:
             wav_path = output.name
         try:
@@ -562,21 +562,21 @@ class SAPI4Engine:
 
     def set_rate(self, value):
         if self.attributes is None:
-            raise RuntimeError("No hay una voz SAPI 4 seleccionada")
+            raise RuntimeError("No SAPI 4 voice selected")
         low, high = self.rate_limits
         value = int(value)
         self.attributes.SpeedSet(max(low, min(high, value)) if high > low else value)
 
     def set_pitch(self, value):
         if self.attributes is None:
-            raise RuntimeError("No hay una voz SAPI 4 seleccionada")
+            raise RuntimeError("No SAPI 4 voice selected")
         low, high = self.pitch_limits
         value = int(value)
         self.attributes.PitchSet(max(low, min(high, value)) if high > low else value)
 
     def set_volume(self, percent):
         if self.attributes is None:
-            raise RuntimeError("No hay una voz SAPI 4 seleccionada")
+            raise RuntimeError("No SAPI 4 voice selected")
         value = max(0, min(100, int(percent))) * 65535 // 100
         self.attributes.VolumeSet(value | (value << 16))
 
@@ -659,7 +659,7 @@ def main():
                 elif command == "exit":
                     break
                 else:
-                    raise ValueError(f"Comando SAPI 4 desconocido: {command}")
+                    raise ValueError(f"Unknown SAPI 4 command: {command}")
                 if "generation" in request:
                     result["generation"] = request["generation"]
                 print(json.dumps(result), flush=True)

@@ -60,6 +60,20 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         )
         self.admin_tts = admin_tts
         self.app_csra = app_csra
+        self.synth_options = list(OPCIONES_SINTETIZADOR)
+        if hasattr(self.admin_tts, "available_speech_drivers"):
+            try:
+                self.synth_options.extend(
+                    (info.id, info.name)
+                    for info in self.admin_tts.available_speech_drivers()
+                )
+            except Exception as error:
+                print("Could not discover speech drivers:", error)
+        self.synth_ids = [item[0] for item in self.synth_options]
+        self.synth_indices = {
+            synthesizer: index
+            for index, synthesizer in enumerate(self.synth_ids)
+        }
         self.SetIcon(crear_icono_defecto())
 
         # Guardar estado inicial para revertir si se cancela
@@ -80,7 +94,17 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             "upsampler_habilitado": general_original.get(
                 "upsampler_habilitado", False
             ),
+            "driver_settings": dict(cfg_original)
+            if self.synth_original not in {"tgspeechbox", "sapi4", "sapi5"}
+            else {},
         }
+        if self.synth_original not in {"tgspeechbox", "sapi4", "sapi5"}:
+            try:
+                self.params_originales["driver_settings"] = dict(
+                    self.admin_tts.get_speech_driver(self.synth_original).get_settings()
+                )
+            except Exception as error:
+                print("Could not capture original speech driver settings:", error)
 
         self.voces_actuales: List[Dict[str, Any]] = []
 
@@ -111,7 +135,7 @@ class DialogoConfiguracionCSRA(wx.Dialog):
                 _("TGSpeechBox (integrated formant synthesizer)"),
                 _("SAPI 5 (Windows default)"),
                 _("SAPI 4 (32-bit Python proxy)"),
-            ]
+            ] + [name for _identifier, name in self.synth_options[3:]],
         )
         self.combo_synth.Bind(wx.EVT_CHOICE, self.al_cambiar_sintetizador)
         sizer_voz.Add(lbl_synth, 0, wx.ALL, 5)
@@ -150,6 +174,13 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         self.slider_vol = wx.Slider(panel_voz, value=100, minValue=0, maxValue=100, style=wx.SL_HORIZONTAL | wx.SL_LABELS)
         sizer_voz.Add(lbl_vol, 0, wx.ALL, 5)
         sizer_voz.Add(self.slider_vol, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
+
+        self.panel_driver_settings = wx.Panel(panel_voz)
+        self.driver_setting_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.panel_driver_settings.SetSizer(self.driver_setting_sizer)
+        self.driver_setting_controls = []
+        self.panel_driver_settings.Hide()
+        sizer_voz.Add(self.panel_driver_settings, 0, wx.EXPAND | wx.ALL, 5)
 
         self.chk_upsampler = wx.CheckBox(
             panel_voz,
@@ -442,15 +473,15 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             wx.LEFT | wx.RIGHT | wx.TOP,
             8,
         )
-        self.temas_sonido = get_sound_themes()
-        self.combo_tema_sonido = wx.Choice(
+        self.sound_themes = get_sound_themes()
+        self.sound_theme_combo = wx.Choice(
             panel_sonidos,
-            choices=[tema.get("name", tema.get("nombre", id_)) for id_, tema in self.temas_sonido.items()],
+            choices=[tema.get("name", tema.get("nombre", id_)) for id_, tema in self.sound_themes.items()],
         )
-        for indice, identificador in enumerate(self.temas_sonido):
-            self.combo_tema_sonido.SetClientData(indice, identificador)
+        for indice, identificador in enumerate(self.sound_themes):
+            self.sound_theme_combo.SetClientData(indice, identificador)
         sizer_sonidos.Add(
-            self.combo_tema_sonido, 0, wx.EXPAND | wx.ALL, 8
+            self.sound_theme_combo, 0, wx.EXPAND | wx.ALL, 8
         )
         sizer_sonidos.Add(
             wx.StaticText(
@@ -501,12 +532,12 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             8,
         )
         self.languages = available_languages()
-        self.idiomas = self.languages
-        self.combo_idioma = wx.Choice(
+        self.languages = self.languages
+        self.language_combo = wx.Choice(
             panel_complementos,
-            choices=[idioma.get("name", idioma.get("nombre", idioma.get("locale",""))) for idioma in self.idiomas],
+            choices=[language.get("name", language.get("nombre", language.get("locale",""))) for language in self.languages],
         )
-        sizer_complementos.Add(self.combo_idioma, 0, wx.EXPAND | wx.ALL, 8)
+        sizer_complementos.Add(self.language_combo, 0, wx.EXPAND | wx.ALL, 8)
         sizer_complementos.Add(
             wx.StaticText(
                 panel_complementos,
@@ -539,7 +570,7 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             wx.StaticText(
                 panel_complementos,
                 label=_(
-                    "Add-ons support gettext catalogs, WAV themes, and restricted focus rules. Format 3 extensions include readable CSRA source, declared permissions, and localized HTML documentation."
+                    "Add-ons support gettext catalogs, WAV themes, and CSRA Script. Format 3 extensions include readable source, declared permissions, and localized HTML documentation."
                 ),
             ),
             0,
@@ -569,13 +600,20 @@ class DialogoConfiguracionCSRA(wx.Dialog):
     def _cargar_valores_actuales(self):
         # Seleccionar sintetizador activo
         synth = getattr(self.admin_tts, "current_synthesizer", getattr(self.admin_tts, "tipo_sintetizador_actual", "tgspeechbox"))
-        self.combo_synth.SetSelection(SYNTH_A_INDICE.get(synth, 0))
+        self.combo_synth.SetSelection(self.synth_indices.get(synth, 0))
         self._actualizar_lista_voces(synth)
+        self._actualizar_ajustes_driver(synth)
         self._cargar_ajustes_tgsb()
         self._actualizar_disponibilidad_tgsb(synth)
 
         # Cargar parÃ¡metros del sintetizador activo
         cfg = self.admin_tts.config.get(synth, {})
+        if synth not in {"tgspeechbox", "sapi4", "sapi5"}:
+            try:
+                driver_values = self.admin_tts.get_speech_driver(synth).get_settings()
+                cfg = {**driver_values, **cfg}
+            except Exception:
+                pass
         self.slider_vel.SetValue(cfg.get("rate", cfg.get("velocidad", 50)))
         self.slider_tono.SetValue(cfg.get("pitch", cfg.get("tono", 50)))
         self.slider_vol.SetValue(cfg.get("volume", cfg.get("volumen", 100)))
@@ -587,16 +625,16 @@ class DialogoConfiguracionCSRA(wx.Dialog):
 
         # Cargar opciones generales
         cfg_gen = self.admin_tts.config.get("general", {})
-        idioma_configurado = cfg_gen.get("language", cfg_gen.get("idioma", "en"))
-        seleccion_idioma = next(
+        configured_language = cfg_gen.get("language", cfg_gen.get("idioma", "en"))
+        language_selection = next(
             (
                 indice
-                for indice, idioma in enumerate(self.idiomas)
-                if idioma["locale"] == idioma_configurado
+                for indice, language in enumerate(self.languages)
+                if language["locale"] == configured_language
             ),
             0,
         )
-        self.combo_idioma.SetSelection(seleccion_idioma)
+        self.language_combo.SetSelection(language_selection)
         self.chk_sonidos_navegacion.SetValue(
             cfg_gen.get("navigation_sounds", cfg_gen.get("sonidos_navegacion", True))
         )
@@ -610,12 +648,12 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         indice_tema = next(
             (
                 indice
-                for indice, identificador in enumerate(self.temas_sonido)
+                for indice, identificador in enumerate(self.sound_themes)
                 if identificador == tema_id
             ),
             0,
         )
-        self.combo_tema_sonido.SetSelection(indice_tema)
+        self.sound_theme_combo.SetSelection(indice_tema)
         keyboard_theme_id = cfg_gen.get(
             "keyboard_sound_theme", default_keyboard_sound_theme()
         )
@@ -642,8 +680,8 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             print(f"Error cargando voces para {synth}:", e)
             self.voces_actuales = []
 
-        nombres = [v.get("nombre", f"Voz {i}") for i, v in enumerate(self.voces_actuales)]
-        self.combo_voz.Set(nombres)
+        names = [v.get("nombre", f"Voz {i}") for i, v in enumerate(self.voces_actuales)]
+        self.combo_voz.Set(names)
 
         cfg = self.admin_tts.config.get(synth, {})
         target_idx = cfg.get(
@@ -657,15 +695,15 @@ class DialogoConfiguracionCSRA(wx.Dialog):
                 sel_idx = pos
                 break
 
-        if nombres:
-            self.combo_voz.SetSelection(min(sel_idx, len(nombres) - 1))
+        if names:
+            self.combo_voz.SetSelection(min(sel_idx, len(names) - 1))
         else:
             self.combo_voz.SetSelection(wx.NOT_FOUND)
         if synth == "sapi4":
-            self.btn_probar.Enable(bool(nombres))
+            self.btn_probar.Enable(bool(names))
 
     def al_actualizar_voces(self, event):
-        if self.combo_synth.GetSelection() != SYNTH_A_INDICE["sapi4"]:
+        if self.combo_synth.GetSelection() != self.synth_indices["sapi4"]:
             return
         motor = getattr(self.admin_tts, "sapi4_engine", getattr(self.admin_tts, "motor_sapi4", None))
         if motor and motor.error:
@@ -713,17 +751,129 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             self.combo_voz.SetSelection(seleccion if voces else wx.NOT_FOUND)
 
     def al_cambiar_sintetizador(self, event):
-        synth = INDICE_A_SYNTH[self.combo_synth.GetSelection()]
+        synth = self.synth_ids[self.combo_synth.GetSelection()]
         self._actualizar_disponibilidad_upsampler(synth)
         self._actualizar_disponibilidad_tgsb(synth)
         self._actualizar_lista_voces(synth)
-        self.btn_probar.Enable(synth != "sapi4" or bool(self.voces_actuales))
+        self._actualizar_ajustes_driver(synth)
+        self.btn_probar.Enable(
+            bool(self.voces_actuales)
+            if synth == "sapi4" or synth not in {"tgspeechbox", "sapi5"}
+            else True
+        )
 
         # Actualizar sliders a los valores configurados para ese sintetizador
         cfg = self.admin_tts.config.get(synth, {})
         self.slider_vel.SetValue(cfg.get("rate", cfg.get("velocidad", 50)))
         self.slider_tono.SetValue(cfg.get("pitch", cfg.get("tono", 50)))
         self.slider_vol.SetValue(cfg.get("volume", cfg.get("volumen", 100)))
+
+    def _actualizar_ajustes_driver(self, synthesizer):
+        self.driver_setting_sizer.Clear(delete_windows=True)
+        self.driver_setting_controls = []
+        self.panel_driver_settings.Hide()
+        self.sizer_voz.Layout()
+        if synthesizer in {"tgspeechbox", "sapi4", "sapi5"}:
+            self.slider_vel.Enable(True)
+            self.slider_tono.Enable(True)
+            self.slider_vol.Enable(True)
+            self.lbl_info_synth.SetLabel(
+                _("TGSpeechBox is the integrated formant synthesizer.")
+                if synthesizer == "tgspeechbox"
+                else ""
+            )
+            return
+        self.slider_vel.Enable(False)
+        self.slider_tono.Enable(False)
+        self.slider_vol.Enable(False)
+        try:
+            driver = self.admin_tts.get_speech_driver(synthesizer)
+            self.lbl_info_synth.SetLabel(driver.info.name)
+            values = (
+                driver.get_settings()
+                if "settings.read" in driver.info.capabilities
+                else {}
+            )
+        except Exception as error:
+            self.lbl_info_synth.SetLabel(
+                _("Could not load speech driver settings: {}").format(error)
+            )
+            return
+        setting_info = tuple(getattr(driver, "setting_info", ()))
+        supported_common = {setting.id for setting in setting_info}
+        if not setting_info:
+            supported_common = set(values)
+        self.slider_vel.Enable("rate" in supported_common)
+        self.slider_tono.Enable("pitch" in supported_common)
+        self.slider_vol.Enable("volume" in supported_common)
+        for setting in setting_info:
+            if setting.id in {"rate", "pitch", "volume"} or setting.id not in values:
+                continue
+            value = values[setting.id]
+            label = wx.StaticText(self.panel_driver_settings, label=setting.name)
+            self.driver_setting_sizer.Add(label, 0, wx.TOP | wx.LEFT | wx.RIGHT, 4)
+            if setting.description:
+                label.SetToolTip(setting.description)
+            if setting.value_type == "boolean":
+                control = wx.CheckBox(self.panel_driver_settings)
+                control.SetValue(bool(value))
+            elif setting.value_type == "integer":
+                minimum = setting.minimum if setting.minimum is not None else -1000000
+                maximum = setting.maximum if setting.maximum is not None else 1000000
+                control = wx.SpinCtrl(
+                    self.panel_driver_settings,
+                    min=int(minimum),
+                    max=int(maximum),
+                    initial=int(value),
+                )
+            elif setting.value_type == "number":
+                minimum = setting.minimum if setting.minimum is not None else -1000000
+                maximum = setting.maximum if setting.maximum is not None else 1000000
+                control = wx.SpinCtrlDouble(
+                    self.panel_driver_settings,
+                    min=float(minimum),
+                    max=float(maximum),
+                    initial=float(value),
+                    inc=0.1,
+                )
+            elif setting.value_type == "choice":
+                control = wx.Choice(
+                    self.panel_driver_settings,
+                    choices=[str(choice) for choice in setting.choices],
+                )
+                selected = next(
+                    (index for index, choice in enumerate(setting.choices) if choice == value),
+                    wx.NOT_FOUND,
+                )
+                control.SetSelection(selected)
+            elif setting.value_type == "string":
+                control = wx.TextCtrl(self.panel_driver_settings, value=str(value))
+            else:
+                continue
+            self.driver_setting_sizer.Add(
+                control, 0, wx.EXPAND | wx.ALL, 4
+            )
+            self.driver_setting_controls.append((setting, control))
+        self.panel_driver_settings.Show(bool(self.driver_setting_controls))
+        self.sizer_voz.Layout()
+
+    def _obtener_ajustes_driver(self):
+        values = {}
+        for setting, control in self.driver_setting_controls:
+            if setting.value_type == "boolean":
+                value = control.GetValue()
+            elif setting.value_type in {"integer", "number"}:
+                value = control.GetValue()
+            elif setting.value_type == "choice":
+                index = control.GetSelection()
+                if index == wx.NOT_FOUND:
+                    continue
+                value = setting.choices[index]
+            else:
+                value = control.GetValue()
+            setting.validate_value(value)
+            values[setting.id] = value
+        return values
 
     def _cargar_ajustes_tgsb(self):
         cfg = {
@@ -904,16 +1054,19 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         )
 
     def _actualizar_disponibilidad_upsampler(self, sintetizador):
-        self.chk_upsampler.Enable(True)
+        supported = sintetizador in {"sapi5", "sapi4"}
+        self.chk_upsampler.Enable(supported)
         if sintetizador == "sapi4":
             texto = (
                 _("SAPI 4 delivers audio to the CSRA process for capture and playback; this may add latency. The effect requires 16-bit mono PCM at 48 kHz or less; other formats play compatible PCM without Upsampler. Non-PCM or WAVEFORMATEXTENSIBLE formats are not supported for capture.")
             )
-        else:
+        elif sintetizador == "sapi5":
             texto = (
                 _("Procesa el audio PCM de SAPI 5 en Rust. Si la voz genera un "
                   "formato no compatible, CSRA reproduce el audio original.")
             )
+        else:
+            texto = _("Upsampler is available only for SAPI synthesizers.")
         self.lbl_upsampler.SetLabel(texto)
         self.lbl_upsampler.Wrap(500)
 
@@ -921,7 +1074,7 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         pass
 
     def _obtener_ajustes_actuales(self):
-        synth = INDICE_A_SYNTH[self.combo_synth.GetSelection()]
+        synth = self.synth_ids[self.combo_synth.GetSelection()]
         sel_voz = self.combo_voz.GetSelection()
         indice_voz = 1 if synth in ("tgspeechbox", "sapi4") else 0
         if 0 <= sel_voz < len(self.voces_actuales):
@@ -950,6 +1103,8 @@ class DialogoConfiguracionCSRA(wx.Dialog):
                 engine.set_volume(volumen)
                 if synth == "tgspeechbox" and hasattr(engine, "set_settings"):
                     engine.set_settings(self._obtener_ajustes_tgsb())
+                elif synth not in {"sapi4", "sapi5"} and hasattr(engine, "set_settings"):
+                    engine.set_settings(self._obtener_ajustes_driver())
             self.admin_tts.speak(_("This is a CSRA voice test."), interrupt=True)
         except Exception as e:
             wx.MessageBox(
@@ -1067,8 +1222,8 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             confirmacion = wx.MessageBox(
                 _(
                     "Install only add-ons from sources you trust. "
-                    "The current CSRA extension runtime only supports restricted focus rules; "
-                    "declared permissions are checked against the actions the script uses."
+                    "CSRA Script can run functions and loops and call reader APIs. "
+                    "Declared permissions are checked against the APIs the script uses."
                 ) + permission_text + "\n\n" + _("Continue?"),
                 _("Install add-on"),
                 wx.YES_NO | wx.ICON_WARNING,
@@ -1090,34 +1245,34 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             dialogo.Destroy()
 
         self.languages = available_languages()
-        self.idiomas = self.languages
-        self.idiomas = getattr(self, "languages", self.idiomas)
-        self.combo_idioma.Set([idioma.get("name", idioma.get("nombre", idioma.get("locale",""))) for idioma in self.idiomas])
+        self.languages = self.languages
+        self.languages = getattr(self, "languages", self.languages)
+        self.language_combo.Set([language.get("name", language.get("nombre", language.get("locale",""))) for language in self.languages])
         locale_code = addon.get("locale")
         if locale_code:
             indice = next(
                 (
                     indice
-                    for indice, idioma in enumerate(self.idiomas)
-                    if idioma["locale"] == locale_code
+                    for indice, language in enumerate(self.languages)
+                    if language["locale"] == locale_code
                 ),
                 wx.NOT_FOUND,
             )
             if indice != wx.NOT_FOUND:
-                self.combo_idioma.SetSelection(indice)
+                self.language_combo.SetSelection(indice)
         self.on_refresh_sound_themes(None)
         if addon["type"] == "sound_theme":
             tema_id = f"addon:{addon['id']}"
             indice_tema = next(
                 (
                     indice
-                    for indice, identificador in enumerate(self.temas_sonido)
+                    for indice, identificador in enumerate(self.sound_themes)
                     if identificador == tema_id
                 ),
                 wx.NOT_FOUND,
             )
             if indice_tema != wx.NOT_FOUND:
-                self.combo_tema_sonido.SetSelection(indice_tema)
+                self.sound_theme_combo.SetSelection(indice_tema)
         wx.MessageBox(
             _("Add-on installed: {}.").format(addon["name"]),
             _("CSRA Add-ons"),
@@ -1138,19 +1293,19 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         keyboard_theme_actual = general.get(
             "keyboard_sound_theme", default_keyboard_sound_theme()
         )
-        self.temas_sonido = get_sound_themes()
-        self.combo_tema_sonido.Set([tema.get("name", tema.get("nombre", id_)) for id_, tema in self.temas_sonido.items()])
-        for indice, identificador in enumerate(self.temas_sonido):
-            self.combo_tema_sonido.SetClientData(indice, identificador)
+        self.sound_themes = get_sound_themes()
+        self.sound_theme_combo.Set([tema.get("name", tema.get("nombre", id_)) for id_, tema in self.sound_themes.items()])
+        for indice, identificador in enumerate(self.sound_themes):
+            self.sound_theme_combo.SetClientData(indice, identificador)
         indice_tema = next(
             (
                 indice
-                for indice, identificador in enumerate(self.temas_sonido)
+                for indice, identificador in enumerate(self.sound_themes)
                 if identificador == tema_actual
             ),
             0,
         )
-        self.combo_tema_sonido.SetSelection(indice_tema)
+        self.sound_theme_combo.SetSelection(indice_tema)
         self.keyboard_themes = get_keyboard_sound_themes()
         self.combo_keyboard_theme.Set(
             [
@@ -1232,16 +1387,22 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         tgspeechbox_settings = None
         if synth == "tgspeechbox":
             tgspeechbox_settings = self._obtener_ajustes_tgsb()
+        driver_settings = (
+            self._obtener_ajustes_driver()
+            if synth not in {"tgspeechbox", "sapi4", "sapi5"}
+            else None
+        )
         getattr(self.admin_tts, "apply_settings", getattr(self.admin_tts, "aplicar_ajustes", lambda *a, **k: None))(
-            synth, indice_voz, velocidad, tono, volumen, tgspeechbox_settings
+            synth, indice_voz, velocidad, tono, volumen, tgspeechbox_settings,
+            driver_settings,
         )
 
         # Guardar opciones generales
         modo_pitido = self.chk_pitido.GetValue()
         modo_privacidad = self.chk_privacidad.GetValue()
-        seleccion_tema = self.combo_tema_sonido.GetSelection()
+        seleccion_tema = self.sound_theme_combo.GetSelection()
         tema_sonido = (
-            self.combo_tema_sonido.GetClientData(seleccion_tema)
+            self.sound_theme_combo.GetClientData(seleccion_tema)
             if seleccion_tema != wx.NOT_FOUND
             else default_sound_theme()
         )
@@ -1261,18 +1422,18 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             "keyboard_sound_theme": keyboard_theme
             or default_keyboard_sound_theme(),
         }
-        seleccion_idioma = self.combo_idioma.GetSelection()
-        idioma = (
-            self.idiomas[seleccion_idioma]["locale"]
-            if 0 <= seleccion_idioma < len(self.idiomas)
+        language_selection = self.language_combo.GetSelection()
+        language = (
+            self.languages[language_selection]["locale"]
+            if 0 <= language_selection < len(self.languages)
             else "es"
         )
-        idioma_anterior = self.admin_tts.config.get("general", {}).get(
-            "language", self.admin_tts.config.get("general", {}).get("idioma", "en")
+        previous_language = self.admin_tts.config.get("general", {}).get(
+            "language", self.admin_tts.config.get("general", {}).get("language", "en")
         )
         upsampler_habilitado = self.chk_upsampler.GetValue()
         try:
-            set_language(idioma)
+            set_language(language)
         except (RuntimeError, ValueError) as error:
             wx.MessageBox(
                 _("Could not activate selected language: {}").format(error),
@@ -1285,7 +1446,7 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             "password_beep_mode": modo_pitido, "modo_pitido_contrasena": modo_pitido,
             "privacy_mode": modo_privacidad, "modo_privacidad": modo_privacidad,
             "upsampler_enabled": upsampler_habilitado, "upsampler_habilitado": upsampler_habilitado,
-            "language": idioma, "idioma": idioma,
+            "language": language, "language": language,
             **opciones_sonido,
         })
         getattr(self.admin_tts, "set_upsampler", getattr(self.admin_tts, "establecer_upsampler", lambda *a, **k: None))(upsampler_habilitado)
@@ -1303,7 +1464,7 @@ class DialogoConfiguracionCSRA(wx.Dialog):
                 )
 
         mensaje = _("Settings saved")
-        if idioma != idioma_anterior:
+        if language != previous_language:
             message = _("Settings saved. Restart CSRA to apply the new language to the entire interface.")
             self.admin_tts.speak(message, interrupt=True)
             self.EndModal(wx.ID_OK)
@@ -1323,6 +1484,10 @@ class DialogoConfiguracionCSRA(wx.Dialog):
                 getattr(self.admin_tts, "current_engine", getattr(self.admin_tts, "motor_actual", None)).set_rate(self.params_originales["velocidad"])
                 getattr(self.admin_tts, "current_engine", getattr(self.admin_tts, "motor_actual", None)).set_pitch(self.params_originales["tono"])
                 getattr(self.admin_tts, "current_engine", getattr(self.admin_tts, "motor_actual", None)).set_volume(self.params_originales["volumen"])
+                if self.synth_original not in {"tgspeechbox", "sapi4", "sapi5"}:
+                    getattr(self.admin_tts, "current_engine").set_settings(
+                        self.params_originales["driver_settings"]
+                    )
         except Exception as e:
             print("Error revirtiendo configuraciÃ³n:", e)
         self.EndModal(wx.ID_CANCEL)

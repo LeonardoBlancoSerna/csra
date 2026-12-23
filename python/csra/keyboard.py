@@ -1,4 +1,5 @@
 import ctypes
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -41,6 +42,61 @@ VK_UP = 0x26
 VK_DOWN = 0x28
 VK_LEFT = 0x25
 VK_RIGHT = 0x27
+
+_GESTURE_MODIFIERS = {
+    "capslock": "CapsLock", "insert": "Insert",
+    "ctrl": "Control", "control": "Control",
+    "alt": "Alt", "shift": "Shift",
+    "win": "Windows", "windows": "Windows",
+}
+_GESTURE_KEYS = {
+    "space": VK_SPACE, "enter": 0x0D, "escape": VK_ESCAPE,
+    "tab": 0x09, "backspace": VK_BACK, "delete": 0x2E,
+    "up": VK_UP, "down": VK_DOWN, "left": VK_LEFT, "right": VK_RIGHT,
+    "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+}
+_GESTURE_MODIFIER_ORDER = ("CapsLock", "Insert", "Control", "Alt", "Shift", "Windows")
+
+
+def normalize_gesture(gesture):
+    """Normalize a single-key chord and return its ID, modifiers, and VK."""
+    if not isinstance(gesture, str) or not gesture.strip():
+        raise ValueError("Gesture must be a non-empty key chord")
+    parts = [part.strip() for part in gesture.split("+")]
+    if any(not part for part in parts):
+        raise ValueError(f"Invalid gesture {gesture!r}")
+    modifiers = set()
+    key = None
+    for part in parts:
+        modifier = _GESTURE_MODIFIERS.get(part.casefold())
+        if modifier:
+            if modifier in modifiers:
+                raise ValueError(f"Duplicate modifier in gesture {gesture!r}")
+            modifiers.add(modifier)
+        elif key is None:
+            key = part
+        else:
+            raise ValueError("A gesture must contain exactly one non-modifier key")
+    if key is None:
+        raise ValueError("A gesture must include a non-modifier key")
+    folded_key = key.casefold()
+    if len(key) == 1 and key.isascii() and key.isalpha():
+        key_name, virtual_key = key.upper(), ord(key.upper())
+    elif re.fullmatch(r"[0-9]", key):
+        key_name, virtual_key = key, ord(key)
+    elif re.fullmatch(r"f(?:[1-9]|1[0-9]|2[0-4])", folded_key):
+        number = int(folded_key[1:])
+        key_name, virtual_key = f"F{number}", 0x70 + number - 1
+    else:
+        aliases = {"esc": "escape", "return": "enter", "pgup": "pageup", "pgdn": "pagedown"}
+        folded_key = aliases.get(folded_key, folded_key)
+        virtual_key = _GESTURE_KEYS.get(folded_key)
+        if virtual_key is None:
+            raise ValueError(f"Unsupported key {key!r} in gesture")
+        key_name = next(name.title() for name, vk in _GESTURE_KEYS.items() if vk == virtual_key)
+    ordered_modifiers = [name for name in _GESTURE_MODIFIER_ORDER if name in modifiers]
+    canonical = "+".join((*ordered_modifiers, key_name))
+    return canonical, frozenset(modifiers), virtual_key
 
 LLKHF_INJECTED = 0x00000010
 KEYEVENTF_EXTENDEDKEY = 0x0001
@@ -88,6 +144,7 @@ class CSRAKeyboardHook:
         is_editing_active=None,
         on_typing=None,
         on_toggle_screen_review=None,
+        on_gesture=None,
     ):
         self.on_open_menu = on_open_menu
         self.on_silence = on_silence
@@ -98,6 +155,7 @@ class CSRAKeyboardHook:
         self.is_web_mode_active = is_web_mode_active or (lambda: False)
         self.is_editing_active = is_editing_active or (lambda: False)
         self.on_typing = on_typing
+        self.on_gesture = on_gesture
 
         self.caps_down = False
         self.caps_used_as_modifier = False
@@ -110,6 +168,49 @@ class CSRAKeyboardHook:
         self._web_keys_down = set()
         self._space_down = False
         self._review_down = False
+        self._registered_gestures = {}
+        self._gesture_lock = threading.RLock()
+        self._gesture_keys_down = set()
+
+        self.active = False
+        self.hook_id = None
+        # Asegurar _started para evitar AttributeError en start()
+        if not hasattr(self, '_started'):
+            self._started = threading.Event()
+
+    def register_gesture(self, gesture, addon_id, command_id):
+        canonical, modifiers, virtual_key = normalize_gesture(gesture)
+        entry = (str(addon_id), str(command_id), canonical, modifiers, virtual_key)
+        with self._gesture_lock:
+            existing = self._registered_gestures.get(canonical)
+            if existing is not None and existing[:2] != entry[:2]:
+                raise ValueError(f"Gesture {canonical!r} is already assigned")
+            self._registered_gestures[canonical] = entry
+        return canonical
+
+    def unregister_gesture(self, gesture):
+        canonical, _modifiers, _virtual_key = normalize_gesture(gesture)
+        with self._gesture_lock:
+            self._registered_gestures.pop(canonical, None)
+
+    def _matching_gesture(self, virtual_key):
+        pressed = set()
+        if self.caps_down:
+            pressed.add("CapsLock")
+        if self.insert_down:
+            pressed.add("Insert")
+        for name, vk in (
+            ("Control", VK_CONTROL), ("Alt", VK_MENU), ("Shift", VK_SHIFT),
+        ):
+            if user32.GetAsyncKeyState(vk) & 0x8000:
+                pressed.add(name)
+        if any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (VK_LWIN, VK_RWIN)):
+            pressed.add("Windows")
+        with self._gesture_lock:
+            for entry in self._registered_gestures.values():
+                if entry[4] == virtual_key and entry[3] == pressed:
+                    return entry
+        return None
 
         self.hook_id = None
         self.hook_proc_ref = None
@@ -133,6 +234,8 @@ class CSRAKeyboardHook:
 
         is_keydown = wParam in (WM_KEYDOWN, WM_SYSKEYDOWN)
         is_keyup = wParam in (WM_KEYUP, WM_SYSKEYUP)
+        if is_keyup:
+            self._gesture_keys_down.discard(vk)
 
         if self.menu_active:
             if vk == VK_CAPITAL and is_keyup:
@@ -181,6 +284,22 @@ class CSRAKeyboardHook:
                 if not self.insert_down:
                     self.insert_down = True
                     self.insert_used_as_modifier = False
+                return 1
+
+        if is_keydown and vk not in self._gesture_keys_down:
+            gesture = self._matching_gesture(vk)
+            if gesture is not None:
+                addon_id, command_id, canonical, modifiers, _virtual_key = gesture
+                self._gesture_keys_down.add(vk)
+                if "CapsLock" in modifiers:
+                    self.caps_used_as_modifier = True
+                if "Insert" in modifiers:
+                    self.insert_used_as_modifier = True
+                if self.on_gesture:
+                    try:
+                        self.on_gesture(addon_id, command_id, canonical)
+                    except Exception as error:
+                        print("Error dispatching CSRA Script gesture:", error)
                 return 1
             elif is_keyup:
                 self.insert_down = False

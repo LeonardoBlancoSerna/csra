@@ -1,19 +1,51 @@
 CSRA sound asset notices
 ========================
 
-The navigation sound files in navigation/default and keyboard/1blueSwitch are
-from the NVDA navSounds add-on:
+Navigation sounds (navigation/default)
+--------------------------------------
+The "default" navigation sound pack files in navigation/default are from the
+NVDA navSounds add-on by Ahmed Samy (AhmedTheBest):
+
+  Project: https://github.com/ahmedthebest31/navsounds
+  Author: Ahmed Samy (AhmedTheBest)
+
+Per the author's explicit permission (2026-05 conversation), the "Default" and
+"KF" navSounds sets authored by Ahmed Samy are licensed under Creative Commons
+Attribution 4.0 International (CC BY 4.0).
+
+  License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Attribution: "Sonidos de navegación de Ahmed Samy"
+
+Note: the author noted that "Default" was assembled over time (since 2015)
+and the origin of every individual file cannot be fully proven. If you need
+stronger provenance guarantees, prefer the "KF" set (also granted as CC BY 4.0
+by the author). The upstream navigation/default/math.wav file is intentionally
+omitted from CSRA.
+
+Keyboard sounds (keyboard/1blueSwitch)
+--------------------------------------
+The keyboard sound files in keyboard/1blueSwitch are from the NVDA navSounds
+add-on:
 
   Project: https://github.com/ahmedthebest31/navsounds
   Author: Ahmed Samy (AhmedTheBest), with contributions by mesteranas
-  License: GNU General Public License, version 2 only (GPL-2.0-only)
+  Upstream repository license: GNU General Public License, version 2 only
+  (GPL-2.0-only). See licenses/NAVSOUNDS-GPL-2.0.txt.
 
-The upstream repository is licensed under GPL-2.0. These WAV files are not
-identified as public domain or copyright-free. Their upstream license is
-included in licenses/NAVSOUNDS-GPL-2.0.txt. CSRA copies the selected sound
-resources into its own runtime asset directories; the NVDA plugin code is not
-included. The upstream navigation/default/math.wav file is intentionally
-omitted from CSRA.
+Target license (project decision): CC BY 4.0, to align with CSRA's native
+sounds. HOWEVER, the explicit CC BY 4.0 permission shared by the author
+(Ahmed Samy, 2026-05 conversation) names only the "Default" and "KF" sets.
+It does not explicitly name "1blueSwitch". Do not treat this as a confirmed
+relicense until the author confirms 1blueSwitch is covered (or until the set
+is replaced with a keyboard theme that is clearly CC BY 4.0 / original).
+Attribution when/if confirmed: "Sonidos de navegación de Ahmed Samy" (CC BY 4.0).
 
-The CSRA install, start, and exit chimes are original CSRA assets and are
-licensed with the CSRA distribution.
+CSRA original sounds
+--------------------
+The CSRA install, start, and exit chimes (csra-start.wav, csra-exit.wav, and
+packaging/assets/csra-install.wav) are original CSRA assets.
+
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Attribution: "CSRA project (Leonardo Blanco Serna)" (or the project
+  attribution used by your distribution).

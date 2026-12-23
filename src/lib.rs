@@ -5,7 +5,7 @@ mod upsampler;
 
 use accessibility::{
     msaa_monitor::MsaaEventMonitor,
-    provider::{self, Provider},
+    provider,
     uia::{
         describir_elemento, es_campo_protegido, extraer_texto_elemento, obtener_estados_elemento,
         obtener_tipo_control, obtener_valor_control_dinamico,
@@ -61,10 +61,6 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler {
     fn HandleFocusChangedEvent(&self, sender: Option<&IUIAutomationElement>) -> Result<()> {
         if let Some(element) = sender {
             unsafe {
-                let hwnd = element.CurrentNativeWindowHandle().unwrap_or_default();
-                if !provider::claim_window(hwnd, Provider::Uia) {
-                    return Ok(());
-                }
                 let es_protegido = es_campo_protegido(element);
 
                 let texto_anuncio = if es_protegido {
@@ -101,7 +97,6 @@ impl IUIAutomationFocusChangedEventHandler_Impl for FocusEventHandler {
                     partes.join(" ")
                 };
                 if texto_anuncio.trim().is_empty() {
-                    provider::release_window(hwnd, Provider::Uia);
                     return Ok(());
                 }
 
@@ -799,25 +794,27 @@ fn construir_revision_pantalla(
             let item = &items[*index];
             (item.rect.top, item.rect.left, item.traversal_index)
         });
-        let mut remapped_indices = vec![0usize; items.len()];
-        for (new_index, old_index) in order.iter().enumerate() {
-            remapped_indices[*old_index] = new_index;
+        // Build remapping: old_index -> new_index
+        let mut remapped_indices: HashMap<usize, usize> = HashMap::with_capacity(items.len());
+        for (new_index, &old_index) in order.iter().enumerate() {
+            remapped_indices.insert(old_index, new_index);
         }
         let sorted_items = order
             .iter()
-            .map(|old_index| {
+            .map(|&old_index| {
                 let mut item = ScreenReviewItem {
-                    element: items[*old_index].element.clone(),
-                    parent: items[*old_index].parent,
-                    rect: items[*old_index].rect,
-                    traversal_index: items[*old_index].traversal_index,
+                    element: items[old_index].element.clone(),
+                    parent: items[old_index].parent,
+                    rect: items[old_index].rect,
+                    traversal_index: items[old_index].traversal_index,
                 };
-                item.parent = item.parent.map(|parent| remapped_indices[parent]);
+                // Safely remap parent index; if parent not in remapping, keep original or None
+                item.parent = item.parent.and_then(|parent| remapped_indices.get(&parent).copied());
                 item
             })
             .collect::<Vec<_>>();
         let cursor = focused_index
-            .map(|index| remapped_indices[index])
+            .and_then(|index| remapped_indices.get(&index).map(|&new_idx| new_idx))
             .or_else(|| (!sorted_items.is_empty()).then_some(0));
         drop(items);
         Ok((sorted_items, cursor))

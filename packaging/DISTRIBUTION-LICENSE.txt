@@ -11,10 +11,14 @@ separate MIT license for TGSpeechBox source. Third-party components retain
 their own notices and terms. See the accompanying source archive and license
 files for the corresponding source and component details.
 
-CSRA also includes selected WAV resources from the NVDA navSounds add-on,
-licensed separately under GPL-2.0-only. The add-on's source code is not
-included. Attribution and the complete license are installed with the sound
-assets under csra\assets\sounds.
+CSRA includes selected WAV resources from the NVDA navSounds add-on. The
+navigation "default" set is used under CC BY 4.0 by explicit permission of its
+author Ahmed Samy (AhmedTheBest), with attribution "Sonidos de navegación de
+Ahmed Samy". The 1blueSwitch keyboard set is from the same navSounds repo and
+remains under the repo's upstream GPL-2.0-only license unless separately
+relicensed/confirmed. CSRA's own start/exit/install chimes are original CSRA
+assets licensed under CC BY 4.0. See python\csra\assets\sounds\SOUND-ASSET-NOTICES.txt
+and the files under python\csra\assets\sounds\licenses for details.
 
 The source archive is installed at:
   licenses\source\CSRA-Source-0.1.0.zip

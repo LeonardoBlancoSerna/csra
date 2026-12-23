@@ -1,0 +1,15 @@
+﻿Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+This notice applies to CSRA sound assets explicitly marked as CC BY 4.0 in
+python/csra/assets/sounds/SOUND-ASSET-NOTICES.txt.
+
+Required attribution (when reusing those assets):
+- "Sonidos de navegación de Ahmed Samy" for navSounds Default/KF assets
+  authored by Ahmed Samy (AhmedTheBest), as granted by the author.
+- "CSRA project (Leonardo Blanco Serna)" for CSRA original sound assets
+  (unless a distribution provides a different project attribution notice).
+
+You may share and adapt the covered assets under CC BY 4.0 terms, provided you
+give appropriate credit, provide a link to the license, and indicate if changes
+were made.

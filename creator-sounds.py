@@ -1,4 +1,8 @@
-"""Generate CSRA's original installation, startup, and shutdown cues."""
+"""Generate CSRA's original installation, startup, and shutdown cues.
+
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+Attribution: "CSRA project (Leonardo Blanco Serna)"
+"""
 
 from __future__ import annotations
 

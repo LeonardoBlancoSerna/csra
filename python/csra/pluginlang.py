@@ -1,4 +1,4 @@
-"""Restricted CSRA add-on language, interpreter, and package compiler."""
+"""CSRA Script parser, compiler, and legacy bytecode compatibility helpers."""
 
 from __future__ import annotations
 
@@ -16,11 +16,15 @@ import zipfile
 from pathlib import Path
 
 
-LANGUAGE_VERSION = 1
-BYTECODE_MAGIC = b"CSRB\x01"
+LEGACY_RULE_PROGRAM_VERSION = 1
+LEGACY_BYTECODE_MAGIC = b"CSRB\x01"
+SCRIPT_BYTECODE_MAGIC = b"CSRB\x02"
 MAX_SOURCE_SIZE = 16 * 1024
 MAX_BYTECODE_SIZE = 64 * 1024
 MAX_PROGRAM_SIZE = 64 * 1024
+MAX_GENERAL_SOURCE_SIZE = 10 * 1024 * 1024
+MAX_GENERAL_BYTECODE_SIZE = 10 * 1024 * 1024
+MAX_GENERAL_PROGRAM_SIZE = 10 * 1024 * 1024
 MAX_RULES = 32
 MAX_ACTIONS_PER_RULE = 8
 MAX_ACTIONS_PER_EVENT = 8
@@ -184,8 +188,20 @@ def _parse_action(statement: str, line_number: int) -> dict:
 def parse_source(source: str) -> dict:
     if not isinstance(source, str):
         raise PluginLanguageError("Program source must be text")
-    if len(source.encode("utf-8")) > MAX_SOURCE_SIZE:
-        raise PluginLanguageError("Program source exceeds 16 KiB")
+    # CSRA Script is one evolving language. Its compact focus-rule form and
+    # extended declarations are lowered by the compiler to one Script AST.
+    general_source = re.search(
+        r"(?m)^\s*(?:function\b|(?:let|var)\b|on\s+[A-Za-z_][A-Za-z0-9_]*\s*\()",
+        source,
+    ) is not None
+    size_limit = MAX_GENERAL_SOURCE_SIZE if general_source else MAX_SOURCE_SIZE
+    if len(source.encode("utf-8")) > size_limit:
+        limit_label = "10 MiB" if general_source else "16 KiB"
+        raise PluginLanguageError(f"Program source exceeds {limit_label}")
+    if general_source:
+        from csra.script_syntax import parse_script
+
+        return parse_script(source)
 
     rules = []
     action_count = 0
@@ -297,15 +313,24 @@ def parse_source(source: str) -> dict:
         raise PluginLanguageError("The final rule must have at least one action")
     if not rules:
         raise PluginLanguageError("Program must contain at least one focus rule")
-    return {"version": LANGUAGE_VERSION, "rules": rules}
+    return {"version": LEGACY_RULE_PROGRAM_VERSION, "rules": rules}
 
 
 def _validate_program(program: object) -> dict:
+    if isinstance(program, dict) and program.get("script_kind") == "csra-script":
+        if (
+            set(program) != {"script_kind", "functions", "handlers", "initializers"}
+            or not isinstance(program["functions"], dict)
+            or not isinstance(program["handlers"], dict)
+            or not isinstance(program["initializers"], list)
+        ):
+            raise PluginLanguageError("Invalid CSRA Script program")
+        return program
     if not isinstance(program, dict) or set(program) != {"version", "rules"}:
         raise PluginLanguageError("Invalid compiled program structure")
     if (
         type(program["version"]) is not int
-        or program["version"] != LANGUAGE_VERSION
+        or program["version"] != LEGACY_RULE_PROGRAM_VERSION
         or not isinstance(program["rules"], list)
     ):
         raise PluginLanguageError("Unsupported compiled program version")
@@ -371,6 +396,72 @@ def _validate_program(program: object) -> dict:
     return program
 
 
+def _rules_as_script(program: dict) -> dict:
+    """Lower the compact focus-rule form into the shared Script AST/runtime."""
+    body = []
+    for rule in program["rules"]:
+        actions = []
+        for action in rule["actions"]:
+            method, arguments = {
+                "say": ("speak", [{"type": "literal", "value": action.get("text", ""), "line": 1}]),
+                "sound": ("play_sound", [{"type": "literal", "value": action.get("role", "element"), "line": 1}]),
+                "beep": ("beep", []),
+            }[action["operation"]]
+            actions.append({
+                "type": "expression",
+                "value": {
+                    "type": "call",
+                    "callee": {
+                        "type": "property",
+                        "object": {"type": "name", "name": "reader", "line": 1},
+                        "name": method,
+                        "line": 1,
+                    },
+                    "arguments": arguments,
+                    "line": 1,
+                },
+                "line": 1,
+            })
+        if rule["conditions"]:
+            condition = None
+            for item in rule["conditions"]:
+                left = {
+                    "type": "property",
+                    "object": {"type": "name", "name": "event", "line": 1},
+                    "name": item["field"],
+                    "line": 1,
+                }
+                comparison = {
+                    "type": "binary",
+                    "operator": item["operator"],
+                    "left": left,
+                    "right": {"type": "literal", "value": item["value"], "line": 1},
+                    "line": 1,
+                }
+                condition = comparison if condition is None else {
+                    "type": "binary",
+                    "operator": "and",
+                    "left": condition,
+                    "right": comparison,
+                    "line": 1,
+                }
+            body.append({
+                "type": "if",
+                "condition": condition,
+                "body": actions,
+                "else": [],
+                "line": 1,
+            })
+        else:
+            body.extend(actions)
+    return {
+        "script_kind": "csra-script",
+        "functions": {},
+        "handlers": {"focus": {"parameter": "event", "body": body, "line": 1}},
+        "initializers": [],
+    }
+
+
 def _keystream(salt: bytes, length: int) -> bytes:
     stream = bytearray()
     counter = 0
@@ -384,74 +475,85 @@ def _keystream(salt: bytes, length: int) -> bytes:
 
 def compile_source(source: str) -> bytes:
     program = parse_source(source)
+    if "rules" in program:
+        program = _rules_as_script(program)
     payload = json.dumps(program, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     compressed = zlib.compress(payload, level=9)
     salt = os.urandom(16)
     mask = _keystream(salt, len(compressed))
     encoded = bytes(left ^ right for left, right in zip(compressed, mask))
-    result = BYTECODE_MAGIC + salt + encoded
-    if len(result) > MAX_BYTECODE_SIZE:
-        raise PluginLanguageError("Compiled program exceeds 64 KiB")
+    result = SCRIPT_BYTECODE_MAGIC + salt + encoded
+    bytecode_limit = MAX_GENERAL_BYTECODE_SIZE
+    if len(result) > bytecode_limit:
+        raise PluginLanguageError(f"Compiled program exceeds {bytecode_limit // 1024} KiB")
     return result
 
 
 def decode_program(bytecode: bytes) -> dict:
-    if not isinstance(bytecode, bytes) or not (
-        len(BYTECODE_MAGIC) + 16 < len(bytecode) <= MAX_BYTECODE_SIZE
-    ):
+    if not isinstance(bytecode, bytes):
         raise PluginLanguageError("Invalid or oversized compiled program")
-    if not bytecode.startswith(BYTECODE_MAGIC):
+    if bytecode.startswith(SCRIPT_BYTECODE_MAGIC):
+        magic = SCRIPT_BYTECODE_MAGIC
+        bytecode_limit = MAX_GENERAL_BYTECODE_SIZE
+        program_limit = MAX_GENERAL_PROGRAM_SIZE
+    elif bytecode.startswith(LEGACY_BYTECODE_MAGIC):
+        magic = LEGACY_BYTECODE_MAGIC
+        bytecode_limit = MAX_BYTECODE_SIZE
+        program_limit = MAX_PROGRAM_SIZE
+    else:
         raise PluginLanguageError("Invalid compiled program header")
-    salt_start = len(BYTECODE_MAGIC)
+    if not len(magic) + 16 < len(bytecode) <= bytecode_limit:
+        raise PluginLanguageError("Invalid or oversized compiled program")
+    salt_start = len(magic)
     salt = bytecode[salt_start : salt_start + 16]
     encoded = bytecode[salt_start + 16 :]
     mask = _keystream(salt, len(encoded))
     compressed = bytes(left ^ right for left, right in zip(encoded, mask))
     decompressor = zlib.decompressobj()
     try:
-        payload = decompressor.decompress(compressed, MAX_PROGRAM_SIZE + 1)
-        if len(payload) > MAX_PROGRAM_SIZE or decompressor.unconsumed_tail:
-            raise PluginLanguageError("Compiled program expands beyond 64 KiB")
+        payload = decompressor.decompress(compressed, program_limit + 1)
+        if len(payload) > program_limit or decompressor.unconsumed_tail:
+            raise PluginLanguageError("Compiled program expands beyond its size limit")
         payload += decompressor.flush()
     except zlib.error as error:
         raise PluginLanguageError("Compiled program data is corrupt") from error
-    if len(payload) > MAX_PROGRAM_SIZE or not decompressor.eof or decompressor.unused_data:
+    if len(payload) > program_limit or not decompressor.eof or decompressor.unused_data:
         raise PluginLanguageError("Compiled program data is corrupt")
     try:
         program = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise PluginLanguageError("Compiled program is not valid UTF-8 data") from error
-    return _validate_program(program)
+    program = _validate_program(program)
+    # Decode old compact-rule bytecode once at the file boundary. All active
+    # source and runtime code consumes the current CSRA Script AST.
+    if "rules" in program:
+        return _rules_as_script(program)
+    return program
 
 
 def interpret(program: dict, event: dict) -> list[dict]:
     program = _validate_program(program)
+    if "rules" in program:
+        program = _rules_as_script(program)
     if not isinstance(event, dict):
         raise PluginLanguageError("Event context must be an object")
-    role = event.get("role", "")
-    editable = event.get("editable", False)
-    protected = event.get("protected", False)
-    if not isinstance(role, str) or len(role) > 64:
+    if not isinstance(event.get("role", ""), str) or len(event.get("role", "")) > 64:
         raise PluginLanguageError("Event role is invalid")
-    if not isinstance(editable, bool) or not isinstance(protected, bool):
+    if not isinstance(event.get("editable", False), bool) or not isinstance(event.get("protected", False), bool):
         raise PluginLanguageError("Event flags must be booleans")
-    if protected:
+    if event.get("protected", False):
         return []
-    context = {"role": role, "editable": editable, "protected": protected}
     actions = []
-    for rule in program["rules"]:
-        matches = True
-        for condition in rule["conditions"]:
-            value = context[condition["field"]]
-            expected = condition["value"]
-            matched = value == expected
-            if condition["operator"] == "!=":
-                matched = not matched
-            if not matched:
-                matches = False
-                break
-        if matches:
-            actions.extend(rule["actions"])
+    reader = {
+        "speak": lambda text: actions.append({"operation": "say", "text": str(text)}),
+        "stop_speech": lambda: actions.append({"operation": "stop"}),
+        "play_sound": lambda role: actions.append({"operation": "sound", "role": str(role)}),
+        "beep": lambda: actions.append({"operation": "beep"}),
+    }
+    from csra.script_syntax import ScriptRuntime
+
+    runtime = ScriptRuntime(program)
+    runtime.dispatch("focus", event, {"reader": reader})
     return actions
 
 
@@ -468,8 +570,8 @@ def compile_package(source_path: Path, output_path: Path, addon_id: str, name: s
         raise PluginLanguageError("Output package must use the .csraplugin extension")
     if output_path.exists():
         raise FileExistsError(f"Refusing to overwrite existing file: {output_path}")
-    if source_path.stat().st_size > MAX_SOURCE_SIZE:
-        raise PluginLanguageError("Program source exceeds 16 KiB")
+    if source_path.stat().st_size > MAX_GENERAL_SOURCE_SIZE:
+        raise PluginLanguageError("Program source exceeds 10 MiB")
     source = source_path.read_text(encoding="utf-8-sig")
     bytecode = compile_source(source)
     manifest = {
@@ -529,8 +631,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "test":
-            if args.source.stat().st_size > MAX_SOURCE_SIZE:
-                raise PluginLanguageError("Program source exceeds 16 KiB")
+            if args.source.stat().st_size > MAX_GENERAL_SOURCE_SIZE:
+                raise PluginLanguageError("Program source exceeds 10 MiB")
             source = args.source.read_text(encoding="utf-8-sig")
             program = decode_program(compile_source(source))
             actions = interpret(
