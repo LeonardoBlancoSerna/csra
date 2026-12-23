@@ -30,6 +30,7 @@ csra-plugin = "csra.pluginlang:main"
 [tool.maturin]
 python-source = "python"
 module-name = "csra.csra_core"
+script-python = "C:\\Users\\USUARIO\\AppData\\Local\\Programs\\Python\\Python315-32\\python.exe"
 include = [
     { path = "python/csra/locale/**/*", format = ["sdist", "wheel"] },
     { path = "python/csra/tgspeechbox/**/*", format = ["sdist", "wheel"] },

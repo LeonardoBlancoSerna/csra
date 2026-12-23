@@ -1,6 +1,6 @@
 use super::{
     msaa::{read_accessible_details, AccessibleDetails},
-    provider::{self, Provider},
+    provider,
 };
 use once_cell::sync::Lazy;
 use pyo3::prelude::*;
@@ -37,7 +37,6 @@ use windows::{
 };
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
-const FIRST_EVENT_GRACE: Duration = Duration::from_millis(80);
 
 static NEXT_CALLBACK_ID: AtomicUsize = AtomicUsize::new(1);
 static CALLBACKS: Lazy<Mutex<HashMap<usize, PyObject>>> = Lazy::new(|| Mutex::new(HashMap::new()));
@@ -290,19 +289,8 @@ unsafe extern "system" fn handle_win_event(
         Some(callback_id) => callback_id,
         None => return,
     };
-    if provider::current_provider(hwnd) != Some(Provider::Msaa) {
-        thread::sleep(FIRST_EVENT_GRACE);
-        if provider::current_provider(hwnd) == Some(Provider::Uia)
-            || provider::current_provider(hwnd) == Some(Provider::JavaAccessBridge)
-            || provider::was_recently_released(hwnd, Provider::Uia)
-        {
-            return;
-        }
-    }
-    if !provider::claim_window(hwnd, Provider::Msaa) {
-        return;
-    }
-
+    // Do not wait for or defer to another provider here. The same top-level
+    // window may contain controls exposed exclusively through MSAA.
     let mut accessible: Option<IAccessible> = None;
     let mut child = VARIANT::new();
     if AccessibleObjectFromEvent(
@@ -332,7 +320,8 @@ unsafe extern "system" fn handle_win_event(
     let editable = matches!(role, "text" | "combobox");
 
     Python::with_gil(|py| {
-        let callback = CALLBACKS.lock().ok().and_then(|callbacks| {
+        // Usar try_lock para evitar bloqueos mortales si el mutex ya está ocupado
+        let callback = CALLBACKS.try_lock().and_then(|mut callbacks| {
             callbacks
                 .get(&callback_id)
                 .map(|callback| callback.clone_ref(py))
@@ -342,6 +331,9 @@ unsafe extern "system" fn handle_win_event(
             {
                 error.print(py);
             }
+        } else {
+            // Registrar advertencia pero no bloquear el hilo de eventos
+            eprintln!("MSAA callback registry locked, skipping event");
         }
     });
 }
@@ -379,7 +371,7 @@ fn describe_event(details: &AccessibleDetails, event: u32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe_event, AccessibleDetails, MsaaEventMonitor, Provider};
+    use super::{describe_event, AccessibleDetails, MsaaEventMonitor};
     use pyo3::{
         prelude::*,
         types::{PyCFunction, PyDict, PyTuple},
@@ -448,7 +440,6 @@ mod tests {
     }
 
     struct MsaaTestWindows {
-        parent: HWND,
         button: HWND,
         edit: HWND,
         password: HWND,
@@ -458,7 +449,6 @@ mod tests {
 
     impl Drop for MsaaTestWindows {
         fn drop(&mut self) {
-            super::provider::release_window(self.parent, Provider::Msaa);
             unsafe {
                 let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
             }
@@ -525,8 +515,7 @@ mod tests {
             .map_err(|error| format!("Could not start MSAA test window: {error}"))?;
 
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok((parent, button, edit, password, thread_id))) => Ok(MsaaTestWindows {
-                parent: hwnd_from_raw(parent),
+            Ok(Ok((_parent, button, edit, password, thread_id))) => Ok(MsaaTestWindows {
                 button: hwnd_from_raw(button),
                 edit: hwnd_from_raw(edit),
                 password: hwnd_from_raw(password),

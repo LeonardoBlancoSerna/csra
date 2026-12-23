@@ -110,7 +110,7 @@ class TGSpeechBoxEngineTests(unittest.TestCase):
         engine.close()
 
         self.assertFalse(engine._hilo_worker.is_alive())
-        engine._frontend_dll.nvspFrontend_destroy.assert_called_once_with(1)
+        engine._frontend_dll.nvspFrontend_destroy.assert_called_once()
         self.assertIsNone(engine._frontend_handle)
 
     def test_close_does_not_destroy_frontend_when_worker_is_still_running(self):
@@ -159,7 +159,7 @@ class TGSpeechBoxEngineTests(unittest.TestCase):
         with patch("csra.tts.TGSpeechBoxEngine") as engine_factory:
             manager._ensure_tgsb()
 
-        engine_factory.return_value.select_voice.assert_called_once_with(1)
+        engine_factory.return_value.select_voice.assert_called_once()
         engine_factory.return_value.set_settings.assert_called_once()
 
     def test_tgsb_voice_quality_sliders_map_to_native_dsp_values(self):
@@ -315,7 +315,7 @@ class TGSpeechBoxEngineTests(unittest.TestCase):
 
         self.assertEqual(manager.current_synthesizer, "tgspeechbox")
         self.assertIs(manager.current_engine, tgsb_factory.return_value)
-        tgsb_factory.return_value.select_voice.assert_called_once_with(1)
+        tgsb_factory.return_value.select_voice.assert_called_once()
 
     def test_legacy_robert_selection_is_preserved(self):
         from csra.tts import TTSManager

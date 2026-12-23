@@ -28,9 +28,13 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 LOCALE_RE = re.compile(r"^[a-z]{2,3}(?:_[A-Z]{2})?$")
 SUPPORTED_PERMISSIONS = {
     "focus.observe",
+    "accessibility.value.observe",
     "speech.speak",
     "sound.play",
     "sound.beep",
+    "settings.read",
+    "settings.write",
+    "keyboard.bind",
 }
 MAX_INSTALL_ANNOUNCEMENTS = 4
 MAX_INSTALL_ACTION_SIZE = 4096
@@ -271,28 +275,57 @@ def _validate_extension_contents(zip_file, entries, manifest):
     permissions = _read_permissions(
         _read_zip_limited(zip_file, permissions_info, MAX_MANIFEST_SIZE)
     )
-    if "focus.observe" not in permissions:
-        raise ValueError("Extension scripts require the focus.observe permission")
-    from csra.pluginlang import compile_source, decode_program
-
     program_bytes = _read_zip_limited(zip_file, entries[entry], MAX_FILE_SIZE)
     try:
         source = program_bytes.decode("utf-8-sig")
     except UnicodeDecodeError as error:
         raise ValueError(f"{entry} must be UTF-8 source") from error
+    from csra.pluginlang import compile_source, decode_program
+
     program = decode_program(compile_source(source))
-    required_by_action = {
-        "say": "speech.speak",
-        "sound": "sound.play",
-        "beep": "sound.beep",
+    if program.get("script_kind") != "csra-script":
+        raise ValueError("CSRA Script compiler did not produce a Script program")
+    event_permissions = {
+        "focus": "focus.observe",
+        "value_change": "accessibility.value.observe",
+        "command": "keyboard.bind",
     }
-    for rule in program["rules"]:
-        for action in rule["actions"]:
-            permission = required_by_action[action["operation"]]
-            if permission not in permissions:
-                raise ValueError(
-                    f"Extension uses {action['operation']} without declaring {permission}"
-                )
+    for event_name, permission in event_permissions.items():
+        if event_name in program["handlers"] and permission not in permissions:
+            raise ValueError(
+                f"Extension handles {event_name} without declaring {permission}"
+            )
+    required_by_method = {
+        "speak": "speech.speak",
+        "stop_speech": "speech.speak",
+        "play_sound": "sound.play",
+        "beep": "sound.beep",
+        "get_setting": "settings.read",
+        "set_setting": "settings.write",
+        "bind_gesture": "keyboard.bind",
+    }
+
+    def visit(value):
+        if isinstance(value, dict):
+            if (
+                value.get("type") == "call"
+                and value.get("callee", {}).get("type") == "property"
+                and value["callee"].get("object", {}).get("type") == "name"
+                and value["callee"]["object"].get("name") == "reader"
+            ):
+                method = value["callee"].get("name")
+                permission = required_by_method.get(method)
+                if permission and permission not in permissions:
+                    raise ValueError(
+                        f"Extension uses reader.{method} without declaring {permission}"
+                    )
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(program)
     allowed_roots.update(script_paths)
     if set(entries) != allowed_roots:
         raise ValueError("Extension contains unexpected files")
@@ -363,7 +396,7 @@ def _validate_contents(zip_file, manifest):
         from csra.pluginlang import decode_program
 
         decode_program(
-            _read_zip_limited(zip_file, entries[entry], 64 * 1024)
+            _read_zip_limited(zip_file, entries[entry], 10 * 1024 * 1024)
         )
     elif manifest["type"] == "translation":
         locale_code = manifest.get("locale")
@@ -534,26 +567,27 @@ def load_script_addons(root=None):
                 bytecode_path = addon["directory"] / addon["entry"]
                 if bytecode_path.is_symlink():
                     raise ValueError("Compiled program cannot be a symbolic link")
-                if bytecode_path.stat().st_size > 64 * 1024:
-                    raise ValueError("Compiled program exceeds 64 KiB")
+                if bytecode_path.stat().st_size > 10 * 1024 * 1024:
+                    raise ValueError("Compiled program exceeds 10 MiB")
                 bytecode = bytecode_path.read_bytes()
                 program = decode_program(bytecode)
-                permissions = ["speech.speak", "sound.play", "sound.beep"]
-            required_by_action = {
-                "say": "speech.speak",
-                "sound": "sound.play",
-                "beep": "sound.beep",
-            }
-            if addon["type"] == "extension":
-                for rule in program["rules"]:
-                    for action in rule["actions"]:
-                        if required_by_action[action["operation"]] not in permissions:
-                            raise ValueError("Script action is not covered by declared permissions")
+                permissions = [
+                    "focus.observe",
+                    "speech.speak",
+                    "sound.play",
+                    "sound.beep",
+                ]
+            from csra.script_syntax import ScriptRuntime
+
+            if program.get("script_kind") != "csra-script":
+                raise ValueError("Compiled add-on did not produce a CSRA Script program")
+            runtime = ScriptRuntime(program)
             programs.append(
                 {
                     "id": addon["id"],
                     "name": addon["name"],
                     "program": program,
+                    "runtime": runtime,
                     "permissions": permissions,
                 }
             )

@@ -238,7 +238,10 @@ class SoundPlayer:
                 return None
             filename = KEYBOARD_EVENT_TO_FILE.get(value, KEYBOARD_EVENT_TO_FILE["key"])
             candidate = Path(keyboard_theme["path"]) / filename
-            return candidate if candidate.is_file() else None
+            if not candidate.is_file():
+                print(f"Sound file not found: {candidate} (keyboard theme: {self.keyboard_theme})")
+                return None
+            return candidate
         if kind == "progress":
             file_key = "progress"
         else:
@@ -254,5 +257,11 @@ class SoundPlayer:
         candidate = base / filename
         if candidate.is_file():
             return candidate
-        fallback = base / EVENT_TO_FILE.get("default", "default.wav")
-        return fallback if fallback.is_file() else None
+        # Log and try default fallback
+        fallback_name = EVENT_TO_FILE.get("default", "default.wav")
+        fallback = base / fallback_name
+        if fallback.is_file():
+            print(f"Using fallback sound: {fallback}")
+            return fallback
+        print(f"Sound file not found: {candidate} (theme: {self.theme}), no fallback available")
+        return None
