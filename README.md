@@ -134,25 +134,19 @@ tree; press the shortcut again to stop it and start a fresh snapshot. It does
 not expose a pixel-level review cursor, OCR, IAccessible2-only content, or
 NVDA's full object model. Focus, value-change,
 and selection events are monitored through both UIA and a separate MSAA
-WinEvent listener. Each top-level window is assigned to the first provider
-that claims it; the other provider is suppressed for that window for five
-minutes. MSAA waits briefly for UIA to claim the window first. If UIA claims
-but cannot describe a focus event, a short handoff marker prevents MSAA from
-re-querying that same event; a later MSAA event can claim the window instead.
-MSAA calls `AccessibleObjectFromEvent` only after it owns the window. This
-conservative window-level choice avoids duplicate announcements, but a window
-mixing UIA-only and MSAA-only child controls may be handled by only one
-provider.
-Screen review and object navigation remain UIA-only and are explicitly reported
-as unsupported while a JAB-owned Java window is focused, rather than silently
-falling back to another provider. The Java Access Bridge
+WinEvent listener. UIA and MSAA events are processed independently so a window
+that mixes provider-specific controls can expose them all. Identical focus
+announcements arriving within 80 ms are coalesced. Screen review and object
+navigation remain UIA-only and are explicitly reported as unsupported while a
+Java Access Bridge window is focused. The Java Access Bridge
 reader can announce focused Java controls when the user's
 `.accessibility.properties` enables `com.sun.java.accessibility.AccessBridge`
 and the 64-bit `WindowsAccessBridge-64.dll` is discoverable in `%JAVA_HOME%\bin`,
 beside `java.exe`, or through `CSRA_JAB_DLL`. Configure the property in
-Settings > General, then restart Java applications. Java windows are assigned
-to JAB to prevent overlapping UIA/MSAA announcements; if the JAB DLL cannot be
-loaded, CSRA reports the failure and continues with the other providers.
+Settings > General, then restart Java applications. JAB window tracking is
+used to route UIA-only features; it does not suppress UIA or MSAA focus events
+for other controls hosted in the same window. If the JAB DLL cannot be loaded,
+CSRA reports the failure and continues with the other providers.
 JAB currently supports focus announcements only: it does not provide Java
 screen review, object navigation, value-change monitoring, or full NVDA
 compatibility. IAccessible2 is not implemented. The native WinEvent
@@ -167,15 +161,26 @@ cargo test --lib win_event_monitor_dispatches_native_events_and_unhooks_on_stop 
 
 In **Settings > Sounds** you can enable navigation, typing, and progress sounds
 and choose separate navigation and keyboard themes. The navigation default is
-the `default` pack from the NVDA navSounds add-on; keyboard feedback uses
-`1blueSwitch`, with separate WAVs for letters and numbers. Both packs are
-copied into CSRA's runtime assets, and the navigation pack's `math.wav` is
-omitted. These upstream WAVs are GPL-2.0-only, not copyright-free; attribution
-and the license are shipped with the assets in
-`python\csra\assets\sounds\licenses`. Custom WAV themes can be placed in
-`%APPDATA%\CSRA\sounds\<id>\` with a `manifest.json` containing
-`{"name": "Display name"}` and optional role WAV files like `button.wav`,
-`link.wav`, `editabletext.wav`, `listitem.wav`, and `treeviewitem.wav`.
+the `default` pack from the NVDA navSounds add-on (by Ahmed Samy /
+AhmedTheBest). Keyboard feedback uses `1blueSwitch`, with separate WAVs for
+letters and numbers. Both packs are copied into CSRA's runtime assets, and the
+navigation pack's `math.wav` is omitted.
+
+License note (see `python\csra\assets\sounds\SOUND-ASSET-NOTICES.txt` for
+details): the navSounds "Default" set (and "KF", per the same author grant)
+authored by Ahmed Samy are licensed under CC BY 4.0 with attribution
+"Sonidos de navegación de Ahmed Samy". The CSRA start/exit/installer chimes
+are original CSRA assets and are also marked CC BY 4.0. The `1blueSwitch`
+keyboard set is marked for transition to CC BY 4.0 as well, but the explicit
+CC BY 4.0 grant shared by the author names "Default" and "KF" only;
+1blueSwitch needs explicit author confirmation (or replacement with a clearly
+CC BY 4.0/original keyboard theme) before it can be treated as safely
+relicensed.
+
+Custom WAV themes can be placed in `%APPDATA%\CSRA\sounds\<id>\` with a
+`manifest.json` containing `{"name": "Display name"}` and optional role WAV
+files like `button.wav`, `link.wav`, `editabletext.wav`, `listitem.wav`, and
+`treeviewitem.wav`.
 
 The installer adds its per-user installation directory to the user's `PATH`,
 creates Start Menu shortcuts for **CSRA**, **Configuración de CSRA**, and
@@ -208,7 +213,10 @@ validated, obfuscated `.csrb` bytecode and cannot execute Python, Rust, Lua,
 native code, or access files/network. Test and compile with `csra-plugin` (or
 `python -m csra.pluginlang`). Scripts become active after restarting CSRA.
 Obfuscation is not encryption or a security boundary. See
-[docs/COMPLEMENTOS.md](docs/COMPLEMENTOS.md) for the language and format limits.
+[docs/ADDONS.md](docs/ADDONS.md) for add-on formats and the current scripting
+language limits. See [docs/ROADMAP.md](docs/ROADMAP.md) for the planned
+scripting and driver APIs. The initial public speech driver contract is in
+[docs/API_V1.md](docs/API_V1.md).
 
 ## Known limits
 
@@ -219,6 +227,32 @@ Obfuscation is not encryption or a security boundary. See
   presented as MIT-only. A separate eSpeak NG process or another phonemizer is
   needed before claiming an MIT-only distribution, as discussed in
   [TGSpeechBox issue #232](https://github.com/tgeczy/TGSpeechBox/issues/232).
+
+## TGSpeechBox licensing context (issue reference)
+
+This project asked the TGSpeechBox maintainer about shipping CSRA with
+TGSpeechBox as the default synthesizer. Reference:
+[tgeczy/TGSpeechBox#232 — "What would happen if we had a screen reader for Windows that used TGSpeechBox as its default built-in synthesizer?"](https://github.com/tgeczy/TGSpeechBox/issues/232)
+(opened by @LeonardoBlancoSerna, 2026-12-08).
+
+Direct citation from maintainer @tgeczy's reply (2026-12-09):
+
+> Hi Leonardo, that's lovely to hear, thank you for asking first!
+>
+> You don't need my permission: TGSpeechBox is MIT, so you can ship it in CSRA, as its default voice too. Keep the LICENSE file and the copyright notices with it, as the MIT License asks (they include NV Access's, see "Why MIT" in the readme).
+>
+> The part to watch is eSpeak NG. The engine, the frontend and the packs are MIT, but eSpeak NG is GPL-3.0. Your own code can stay MIT, but a build that ships eSpeak NG linked into it has to follow the GPL-3.0 as a whole: the source of the whole program available, under the GPL. That's why our SAPI engine and the phone apps are GPL-3.0 builds while the engine itself stays MIT (readme, "What's GPLv3"). If you'd rather keep CSRA's builds MIT, there are two ways:
+>
+> - Run eSpeak NG as a separate program (espeak-ng.exe), and get the IPA from it over the command line or a pipe, rather than linking the library.
+> - Use another phonemizer. The engine takes IPA from anything that makes it, and someone has already run it with Gruut.
+>
+> I'm not a lawyer, so for anything you're unsure about, the FSF's GPL FAQ is the place to check.
+>
+> About the readme: let's see once CSRA is public on GitHub.
+
+This is the context for CSRA's current licensing split: original CSRA source
+files are MIT-licensed, while the combined Windows distribution that bundles
+the eSpeak NG phonemizer/DLL is distributed under GPL-3.0.
 - Navigation uses the UIA Control View tree and moves one relation at a time;
   providers may expose elements differently. This is not a complete UIA implementation.
 - Focused sliders announce their UI Automation range value as it changes, and
