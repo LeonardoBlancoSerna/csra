@@ -18,6 +18,7 @@ class WebModeTests(unittest.TestCase):
         app.sounds = Mock()
         app.navigation_sounds = True
         app.progress_sounds = True
+        app.progress_report = "beep"
         app._last_progress = None
         app.tts = Mock()
         return app
@@ -44,6 +45,28 @@ class WebModeTests(unittest.TestCase):
         app._on_progress(40)
         app._on_progress(101)
         self.assertEqual(app.sounds.play_progress.call_args_list, [call(40), call(100)])
+
+    def test_progress_report_off_suppresses_output(self):
+        app = self._app()
+        app.progress_report = "off"
+        app._on_progress(25)
+        app.sounds.play_progress.assert_not_called()
+        app.tts.speak.assert_not_called()
+
+    def test_progress_report_speak_announces_percentage(self):
+        app = self._app()
+        app.progress_report = "speak"
+        app._on_progress(25)
+        app.sounds.play_progress.assert_not_called()
+        app.tts.speak.assert_called_once()
+        self.assertIn("25", app.tts.speak.call_args.args[0])
+
+    def test_progress_report_both_beeps_and_speaks(self):
+        app = self._app()
+        app.progress_report = "both"
+        app._on_progress(60)
+        app.sounds.play_progress.assert_called_once_with(60)
+        app.tts.speak.assert_called_once()
 
     def test_screen_review_directions_use_the_review_cursor(self):
         worker = UIAWorker(Mock(), Mock(), Mock())

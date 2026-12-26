@@ -1042,6 +1042,7 @@ class TTSManager:
                 "typing_sounds": True,
                 "typing_sounds_only_in_edit_fields": True,
                 "progress_sounds": True,
+                "progress_report": "beep",
                 "sound_theme": default_sound_theme(),
                 "keyboard_sound_theme": default_keyboard_sound_theme(),
                 "list_numbers": False,
