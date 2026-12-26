@@ -316,12 +316,14 @@ class CSRAApp:
         self.typing_sounds = True
         self.typing_sounds_only_in_edit_fields = True
         self.progress_sounds = True
+        self.progress_report = "beep"
         self.sound_theme = default_sound_theme()
         self.keyboard_sound_theme = default_keyboard_sound_theme()
         self.addon_programs = []
         self._script_gestures = {}
         self.list_numbers = False
         self._last_progress = None
+        self._last_progress_spoken = None
         self._closing = False
         self._cleanup_started = False
         self._last_focus_announcement = None
@@ -335,6 +337,7 @@ class CSRAApp:
         self.focus_editable = bool(editable)
         self.focus_protected = bool(is_protected)
         self._last_progress = None
+        self._last_progress_spoken = None
         # UIA and MSAA can both describe the same focus transition. Suppress
         # only an immediately repeated identical announcement; provider
         # selection itself must not hide other controls in a hybrid window.
@@ -550,12 +553,24 @@ class CSRAApp:
             "typing_sounds": "typing_sounds",
             "typing_sounds_only_in_edit_fields": "typing_sounds_only_in_edit_fields",
             "progress_sounds": "progress_sounds",
+            "progress_report": "progress_report",
             "list_numbers": "list_numbers",
         }
         if section == "general":
             attribute = general_fields.get(key)
             if attribute:
                 setattr(self, attribute, value)
+                if key == "progress_report":
+                    if value not in {"off", "beep", "speak", "both"}:
+                        value = "off"
+                        self.progress_report = value
+                    self.progress_sounds = value in ("beep", "both")
+                elif key == "progress_sounds":
+                    # Keep report mode coherent when only legacy flag is changed.
+                    if not value and getattr(self, "progress_report", "beep") in {"beep", "both"}:
+                        self.progress_report = "off"
+                    elif value and getattr(self, "progress_report", "off") == "off":
+                        self.progress_report = "beep"
             elif key == "language":
                 set_language(value)
             elif key in {"sound_theme", "keyboard_sound_theme"}:
@@ -707,13 +722,40 @@ class CSRAApp:
             self._speak(_("Screen review stopped"))
 
     def _on_progress(self, percentage):
-        if self._closing or not self.progress_sounds or not self.sounds:
+        if self._closing:
             return
-        percentage = max(0, min(100, int(round(percentage))))
+        mode = getattr(self, "progress_report", "beep" if self.progress_sounds else "off")
+        if mode not in {"off", "beep", "speak", "both"}:
+            mode = "beep" if self.progress_sounds else "off"
+        if mode == "off":
+            return
+        try:
+            percentage = int(round(float(percentage)))
+        except Exception:
+            return
+        percentage = max(0, min(100, percentage))
         if percentage == self._last_progress:
             return
+
+        previous = self._last_progress
         self._last_progress = percentage
-        self.sounds.play_progress(percentage)
+
+        # NVDA-like: beeps follow value changes (rising pitch); speech is rate-limited
+        # to avoid chatter while still announcing milestones and completion.
+        if mode in ("beep", "both") and self.sounds:
+            self.sounds.play_progress(percentage)
+
+        if mode in ("speak", "both"):
+            last_spoken = getattr(self, "_last_progress_spoken", None)
+            should_speak = (
+                last_spoken is None
+                or percentage == 100
+                or percentage == 0
+                or abs(percentage - int(last_spoken)) >= 10
+            )
+            if should_speak:
+                self._last_progress_spoken = percentage
+                self._speak(_("{percent}%").format(percent=percentage), interrupt=False)
 
     def _on_typing(self, typing_type):
         if self._closing or not self.typing_sounds or not self.sounds:
@@ -844,6 +886,9 @@ class CSRAApp:
                 "typing_sounds_only_in_edit_fields", general.get("sonidos_solo_edicion", True)
             )
             self.progress_sounds = general.get("progress_sounds", general.get("sonidos_progreso", True))
+            self.progress_report = general.get("progress_report", "beep" if self.progress_sounds else "off")
+            if not isinstance(self.progress_report, str) or self.progress_report not in {"off", "beep", "speak", "both"}:
+                self.progress_report = "beep" if self.progress_sounds else "off"
             self.sound_theme = general.get("sound_theme", general.get("tema_sonido", default_sound_theme()))
             self.keyboard_sound_theme = general.get(
                 "keyboard_sound_theme", default_keyboard_sound_theme()

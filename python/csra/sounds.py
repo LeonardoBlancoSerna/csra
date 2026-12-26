@@ -72,9 +72,12 @@ def get_keyboard_sound_themes() -> Dict[str, Dict[str, Any]]:
 
 
 def calculate_progress_beep(percentage: int):
+    """Return an NVDA-like ascending beep (frequency_hz, duration_ms) for a percentage."""
     percentage = max(0, min(100, int(percentage)))
-    frequency = int(220 * (2 ** (percentage / 25.0)))
-    return min(3000, max(220, frequency)), 35
+    # NVDA-style behavior: pitch rises as progress increases (low=0%, high=100%).
+    # Map 0..100 to 220..1760 Hz (three octaves), which is clear and not shrill.
+    frequency = int(220 * (2 ** ((percentage / 100.0) * 3.0)))
+    return min(4000, max(110, frequency)), 40
 
 
 def get_sound_themes() -> Dict[str, Dict[str, Any]]:

@@ -452,17 +452,32 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         self.chk_sonidos_solo_edicion = wx.CheckBox(
             panel_sonidos, label=_("Only when typing in edit fields")
         )
-        self.chk_sonidos_progreso = wx.CheckBox(
-            panel_sonidos, label=_("Beep for focused &progress bars")
+        sizer_sonidos.Add(
+            wx.StaticText(panel_sonidos, label=_("&Progress bar output:")),
+            0,
+            wx.LEFT | wx.RIGHT | wx.TOP,
+            8,
         )
+        self.progress_report_modes = [
+            ("off", _("Off")),
+            ("beep", _("Beeps")),
+            ("speak", _("Speech")),
+            ("both", _("Beeps and speech")),
+        ]
+        self.combo_progress_report = wx.Choice(
+            panel_sonidos,
+            choices=[label for _, label in self.progress_report_modes],
+        )
+        for index, (mode_id, _) in enumerate(self.progress_report_modes):
+            self.combo_progress_report.SetClientData(index, mode_id)
+        sizer_sonidos.Add(self.combo_progress_report, 0, wx.EXPAND | wx.ALL, 8)
         self.chk_numeros_lista = wx.CheckBox(
-            panel_sonidos, label=_("Use 1â€“6 for list items in web mode")
+            panel_sonidos, label=_("Use 1–6 for list items in web mode")
         )
         for control in (
             self.chk_sonidos_navegacion,
             self.chk_sonidos_escritura,
             self.chk_sonidos_solo_edicion,
-            self.chk_sonidos_progreso,
             self.chk_numeros_lista,
         ):
             sizer_sonidos.Add(control, 0, wx.ALL, 8)
@@ -642,7 +657,14 @@ class DialogoConfiguracionCSRA(wx.Dialog):
         self.chk_sonidos_solo_edicion.SetValue(
             cfg_gen.get("typing_sounds_only_in_edit_fields", cfg_gen.get("sonidos_solo_edicion", True))
         )
-        self.chk_sonidos_progreso.SetValue(cfg_gen.get("progress_sounds", cfg_gen.get("sonidos_progreso", True)))
+        progress_mode = cfg_gen.get("progress_report")
+        if progress_mode not in {"off", "beep", "speak", "both"}:
+            progress_mode = "beep" if cfg_gen.get("progress_sounds", cfg_gen.get("sonidos_progreso", True)) else "off"
+        progress_index = next(
+            (i for i, mode in enumerate(getattr(self, "progress_report_modes", [])) if mode[0] == progress_mode),
+            1,
+        )
+        self.combo_progress_report.SetSelection(progress_index)
         self.chk_numeros_lista.SetValue(cfg_gen.get("list_numbers", cfg_gen.get("numeros_lista", False)))
         tema_id = cfg_gen.get("sound_theme", cfg_gen.get("tema_sonido", default_sound_theme()))
         indice_tema = next(
@@ -1412,11 +1434,18 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             if keyboard_selection != wx.NOT_FOUND
             else default_keyboard_sound_theme()
         )
+        progress_selection = self.combo_progress_report.GetSelection()
+        progress_report = (
+            self.combo_progress_report.GetClientData(progress_selection)
+            if progress_selection != wx.NOT_FOUND
+            else "beep"
+        )
         opciones_sonido = {
             "navigation_sounds": self.chk_sonidos_navegacion.GetValue(),
             "typing_sounds": self.chk_sonidos_escritura.GetValue(),
             "typing_sounds_only_in_edit_fields": self.chk_sonidos_solo_edicion.GetValue(),
-            "progress_sounds": self.chk_sonidos_progreso.GetValue(),
+            "progress_sounds": progress_report in ("beep", "both"),
+            "progress_report": progress_report,
             "list_numbers": self.chk_numeros_lista.GetValue(),
             "sound_theme": tema_sonido or default_sound_theme(),
             "keyboard_sound_theme": keyboard_theme
@@ -1457,6 +1486,11 @@ class DialogoConfiguracionCSRA(wx.Dialog):
             self.app_csra.privacy_mode = modo_privacidad
             for key, value in opciones_sonido.items():
                 setattr(self.app_csra, key, value)
+            # Keep runtime behavior consistent even if config was manually edited.
+            if hasattr(self.app_csra, "progress_report"):
+                if self.app_csra.progress_report not in {"off", "beep", "speak", "both"}:
+                    self.app_csra.progress_report = "beep" if getattr(self.app_csra, "progress_sounds", True) else "off"
+                self.app_csra.progress_sounds = self.app_csra.progress_report in ("beep", "both")
             if self.app_csra.sounds:
                 self.app_csra.sounds.change_theme(opciones_sonido["sound_theme"])
                 self.app_csra.sounds.change_keyboard_theme(
